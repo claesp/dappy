@@ -8,6 +8,7 @@ ou: computers
 
 dn: uid=maya.chen,ou=people,dc=example,dc=test
 objectClass: inetOrgPerson
+objectClass: posixAccount
 uid: maya.chen
 cn: Maya Chen
 sn: Chen
@@ -15,10 +16,15 @@ givenName: Maya
 mail: maya.chen@example.test
 title: Platform Engineer
 departmentNumber: Engineering
+uidNumber: 10001
+gidNumber: 10000
+homeDirectory: /home/maya.chen
+loginShell: /bin/bash
 userPassword: development-only
 
 dn: uid=oskar.lind,ou=people,dc=example,dc=test
 objectClass: inetOrgPerson
+objectClass: posixAccount
 uid: oskar.lind
 cn: Oskar Lind
 sn: Lind
@@ -26,9 +32,18 @@ givenName: Oskar
 mail: oskar.lind@example.test
 title: Systems Administrator
 departmentNumber: Operations
+uidNumber: 10002
+gidNumber: 10000
+homeDirectory: /home/oskar.lind
+loginShell: /bin/bash
 userPassword: development-only
 
 dn: cn=atlas-01,ou=computers,dc=example,dc=test
 objectClass: device
+objectClass: ipHost
 cn: atlas-01
-description: Ubuntu 24.04 LTS build worker at 10.20.1.11
+ipHostNumber: 10.20.1.11
+serialNumber: DAPPY-ATLAS-001
+owner: uid=maya.chen,ou=people,dc=example,dc=test
+l: Stockholm rack A3
+description: Primary build worker

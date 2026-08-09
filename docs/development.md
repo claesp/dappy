@@ -32,6 +32,13 @@ Run static checks and race-enabled tests:
 make check
 ```
 
+Start the containers before you run the live LDAP test:
+
+```sh
+make container-up
+make integration-test
+```
+
 ## Add a web page
 
 1. Add a route in `internal/web/server.go`.

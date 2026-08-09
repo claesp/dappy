@@ -1,0 +1,51 @@
+//go:build integration
+
+package directory
+
+import (
+	"os"
+	"testing"
+)
+
+func TestLDAPStoreIntegration(t *testing.T) {
+	url := os.Getenv("DAPPY_TEST_LDAP_URL")
+	if url == "" {
+		t.Skip("DAPPY_TEST_LDAP_URL is not set")
+	}
+	store, err := NewLDAPStore(LDAPConfig{URL: url, BaseDN: "dc=example,dc=test", BindDN: "cn=admin,dc=example,dc=test", BindPassword: "development-only"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(store.Schema().ObjectClasses) == 0 || len(store.Schema().AttributeTypes) == 0 {
+		t.Fatal("schema catalog is empty")
+	}
+	identity, err := store.Authenticate("admin", "development-only")
+	if err != nil || identity.DN == "" {
+		t.Fatalf("administrator login failed: %v", err)
+	}
+	entries, err := store.Entries("maya")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("search returned %d entries", len(entries))
+	}
+	created, err := store.CreateEntry("dc=example,dc=test", []string{"organizationalUnit"}, "ou", map[string][]string{"ou": {"Dappy integration test"}, "description": {"Created by an integration test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.DeleteEntry(created.ID) })
+	updated, err := store.UpdateEntry(created.ID, map[string][]string{"ou": {"Dappy integration test"}, "description": {"Updated by an integration test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, field := range updated.Fields {
+		if field.Name == "description" && len(field.Values) == 1 && field.Values[0] == "Updated by an integration test" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("generic entry update was not stored")
+	}
+}

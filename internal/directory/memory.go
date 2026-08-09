@@ -39,6 +39,27 @@ func NewMemoryStore() *MemoryStore {
 	}
 }
 
+func (s *MemoryStore) Schema() SchemaInfo {
+	return SchemaInfo{BaseDN: "fake", PeopleDN: "fake", ComputersDN: "fake", PersonClass: "fake person", ComputerClass: "fake computer"}
+}
+
+func (s *MemoryStore) Entries(query string) ([]DirectoryEntry, error) { return nil, nil }
+func (s *MemoryStore) Entry(string) (DirectoryEntry, error)           { return DirectoryEntry{}, ErrNotFound }
+func (s *MemoryStore) CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error) {
+	return DirectoryEntry{}, errors.New("generic entries are unavailable in the fake store")
+}
+func (s *MemoryStore) UpdateEntry(string, map[string][]string) (DirectoryEntry, error) {
+	return DirectoryEntry{}, ErrNotFound
+}
+func (s *MemoryStore) DeleteEntry(string) error { return ErrNotFound }
+
+func (s *MemoryStore) Authenticate(identifier, password string) (Identity, error) {
+	if identifier == "admin" && password == "development-only" {
+		return Identity{DN: "cn=admin,fake", Name: "Directory administrator", Username: "admin"}, nil
+	}
+	return Identity{}, errors.New("invalid credentials")
+}
+
 func (s *MemoryStore) Users(query, status string) []User {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -66,7 +87,7 @@ func (s *MemoryStore) CreateUser(in UserInput) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nextID++
-	v := User{ID: fmt.Sprintf("u-%d", s.nextID), Username: in.Username, FirstName: in.FirstName, LastName: in.LastName, DisplayName: strings.TrimSpace(in.FirstName + " " + in.LastName), Email: in.Email, Department: in.Department, Title: in.Title, Phone: in.Phone, Status: in.Status, Groups: []string{"all-users"}, CreatedAt: time.Now()}
+	v := User{ID: fmt.Sprintf("u-%d", s.nextID), Username: in.Username, FirstName: in.FirstName, LastName: in.LastName, DisplayName: strings.TrimSpace(in.FirstName + " " + in.LastName), Email: in.Email, Department: in.Department, Title: in.Title, Phone: in.Phone, Status: in.Status, Groups: []string{"all-users"}, CreatedAt: time.Now(), UIDNumber: in.UIDNumber, GIDNumber: in.GIDNumber, HomeFolder: in.HomeFolder, LoginShell: in.LoginShell}
 	s.users = append(s.users, v)
 	return v, nil
 }
@@ -84,6 +105,10 @@ func (s *MemoryStore) UpdateUser(id string, in UserInput) (User, error) {
 			old.Department = in.Department
 			old.Title = in.Title
 			old.Phone = in.Phone
+			old.UIDNumber = in.UIDNumber
+			old.GIDNumber = in.GIDNumber
+			old.HomeFolder = in.HomeFolder
+			old.LoginShell = in.LoginShell
 			old.Status = in.Status
 			s.users[i] = old
 			return old, nil

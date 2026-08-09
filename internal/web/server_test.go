@@ -12,7 +12,7 @@ import (
 
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	s, err := New(directory.NewMemoryStore())
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,5 +68,48 @@ func TestSecurityHeaders(t *testing.T) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Header().Get("Content-Security-Policy") == "" {
 		t.Fatal("CSP is missing")
+	}
+}
+
+func TestProtectedPageRequiresLogin(t *testing.T) {
+	server, err := New(directory.NewMemoryStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/login" {
+		t.Fatalf("status = %d, location = %q", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+func TestAdministratorLogin(t *testing.T) {
+	server, err := New(directory.NewMemoryStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	getRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(getRec, httptest.NewRequest(http.MethodGet, "/login", nil))
+	cookies := getRec.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("login page did not set a session cookie")
+	}
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"username": {"admin"}, "password": {"development-only"}, "csrf_token": {"placeholder"}}.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(cookies[0])
+	session, ok := server.sessions.Get(request)
+	if !ok {
+		t.Fatal("anonymous session is missing")
+	}
+	request.Form = nil
+	request.PostForm = nil
+	body := url.Values{"username": {"admin"}, "password": {"development-only"}, "csrf_token": {session.CSRFToken}}.Encode()
+	request = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(cookies[0])
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, request)
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/" {
+		t.Fatalf("status = %d, location = %q, body = %s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 }

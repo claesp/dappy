@@ -7,6 +7,11 @@ services:
       - "8080:8080"
     environment:
       DAPPY_ADDR: ":8080"
+      DAPPY_LDAP_URL: "ldap://ldap:389"
+      DAPPY_LDAP_BASE_DN: "dc=example,dc=test"
+      DAPPY_LDAP_BIND_DN: "cn=admin,dc=example,dc=test"
+      DAPPY_LDAP_BIND_PASSWORD: "development-only"
+      DAPPY_LDAP_ADMIN_DN: "cn=admin,dc=example,dc=test"
     depends_on:
       ldap:
         condition: service_healthy

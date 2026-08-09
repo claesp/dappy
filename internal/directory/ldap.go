@@ -1,0 +1,517 @@
+package directory
+
+import (
+	"crypto/tls"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	ldap "github.com/go-ldap/ldap/v3"
+)
+
+type LDAPConfig struct {
+	URL, BaseDN, PeopleDN, ComputersDN, BindDN, BindPassword, AdminDN string
+	InsecureSkipVerify                                                bool
+}
+
+type LDAPStore struct {
+	config LDAPConfig
+	schema SchemaInfo
+}
+
+func NewLDAPStore(config LDAPConfig) (*LDAPStore, error) {
+	if config.URL == "" || config.BaseDN == "" || config.BindDN == "" || config.BindPassword == "" {
+		return nil, errors.New("LDAP URL, base DN, bind DN, and bind password are required")
+	}
+	if config.PeopleDN == "" {
+		config.PeopleDN = "ou=people," + config.BaseDN
+	}
+	if config.ComputersDN == "" {
+		config.ComputersDN = "ou=computers," + config.BaseDN
+	}
+	if config.AdminDN == "" {
+		config.AdminDN = "cn=admin," + config.BaseDN
+	}
+	store := &LDAPStore{config: config}
+	conn, err := store.connect(config.BindDN, config.BindPassword)
+	if err != nil {
+		return nil, fmt.Errorf("connect to LDAP: %w", err)
+	}
+	defer conn.Close()
+	store.schema, err = discoverSchema(conn, config)
+	if err != nil {
+		return nil, fmt.Errorf("discover LDAP schema: %w", err)
+	}
+	return store, nil
+}
+
+func (s *LDAPStore) Schema() SchemaInfo { return s.schema }
+
+func (s *LDAPStore) connect(bindDN, password string) (*ldap.Conn, error) {
+	parsed, err := url.Parse(s.config.URL)
+	if err != nil {
+		return nil, fmt.Errorf("parse LDAP URL: %w", err)
+	}
+	options := []ldap.DialOpt{ldap.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second})}
+	if parsed.Scheme == "ldaps" {
+		options = append(options, ldap.DialWithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname(), InsecureSkipVerify: s.config.InsecureSkipVerify}))
+	} // #nosec G402 -- explicit development option.
+	conn, err := ldap.DialURL(s.config.URL, options...)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.Bind(bindDN, password); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+func discoverSchema(conn *ldap.Conn, config LDAPConfig) (SchemaInfo, error) {
+	root, err := conn.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"subschemaSubentry"}, nil))
+	if err != nil || len(root.Entries) != 1 {
+		return SchemaInfo{}, fmt.Errorf("read server information: %w", err)
+	}
+	schemaDN := root.Entries[0].GetAttributeValue("subschemaSubentry")
+	result, err := conn.Search(ldap.NewSearchRequest(schemaDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 10, false, "(objectClass=*)", []string{"objectClasses", "attributeTypes"}, nil))
+	if err != nil || len(result.Entries) != 1 {
+		return SchemaInfo{}, fmt.Errorf("read schema: %w", err)
+	}
+	definitions := strings.Join(result.Entries[0].GetAttributeValues("objectClasses"), "\n")
+	for _, name := range []string{"inetOrgPerson", "device"} {
+		if !strings.Contains(definitions, "NAME '"+name+"'") {
+			return SchemaInfo{}, fmt.Errorf("required object class %s is not available", name)
+		}
+	}
+	info := SchemaInfo{BaseDN: config.BaseDN, PeopleDN: config.PeopleDN, ComputersDN: config.ComputersDN, SchemaDN: schemaDN, PersonClass: "inetOrgPerson", ComputerClass: "device", Live: true, PersonAttributes: []string{"Username", "First name", "Last name", "Display name", "Email address", "Department", "Job title", "Phone number"}, ComputerAttributes: []string{"Computer name", "Serial number", "Owner", "Location", "Description"}}
+	if strings.Contains(definitions, "NAME 'posixAccount'") {
+		info.LinuxAccountClass = "posixAccount"
+		info.PersonAttributes = append(info.PersonAttributes, "Linux user ID", "Primary group ID", "Home folder", "Login shell")
+	}
+	if strings.Contains(definitions, "NAME 'ipHost'") {
+		info.NetworkHostClass = "ipHost"
+		info.ComputerAttributes = append(info.ComputerAttributes, "Network address")
+	}
+	for _, definition := range result.Entries[0].GetAttributeValues("objectClasses") {
+		info.ObjectClasses = append(info.ObjectClasses, parseObjectClass(definition))
+	}
+	for _, definition := range result.Entries[0].GetAttributeValues("attributeTypes") {
+		info.AttributeTypes = append(info.AttributeTypes, parseAttributeType(definition))
+	}
+	slices.SortFunc(info.ObjectClasses, func(a, b ObjectClass) int { return strings.Compare(a.Name, b.Name) })
+	slices.SortFunc(info.AttributeTypes, func(a, b AttributeType) int { return strings.Compare(a.Name, b.Name) })
+	return info, nil
+}
+
+func (s *LDAPStore) Authenticate(identifier, password string) (Identity, error) {
+	if strings.TrimSpace(password) == "" {
+		return Identity{}, errors.New("invalid credentials")
+	}
+	dn, username := strings.TrimSpace(identifier), strings.TrimSpace(identifier)
+	if !strings.Contains(dn, "=") {
+		if strings.EqualFold(dn, "admin") {
+			dn = s.config.AdminDN
+		} else {
+			return Identity{}, errors.New("administrator access is required")
+		}
+	}
+	if !strings.EqualFold(dn, s.config.AdminDN) {
+		return Identity{}, errors.New("administrator access is required")
+	}
+	conn, err := s.connect(dn, password)
+	if err != nil {
+		return Identity{}, errors.New("invalid credentials")
+	}
+	conn.Close()
+	return Identity{DN: dn, Name: "Directory administrator", Username: username}, nil
+}
+
+func (s *LDAPStore) Users(query, status string) []User {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	filter := "(objectClass=inetOrgPerson)"
+	if q := strings.TrimSpace(query); q != "" {
+		q = ldap.EscapeFilter(q)
+		filter = fmt.Sprintf("(&(objectClass=inetOrgPerson)(|(cn=*%s*)(uid=*%s*)(mail=*%s*)(departmentNumber=*%s*)))", q, q, q, q)
+	}
+	res, err := conn.Search(ldap.NewSearchRequest(s.config.PeopleDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 10, false, filter, []string{"*", "createTimestamp"}, nil))
+	if err != nil {
+		return nil
+	}
+	users := make([]User, 0, len(res.Entries))
+	for _, entry := range res.Entries {
+		users = append(users, userFromLDAP(entry))
+	}
+	slices.SortFunc(users, func(a, b User) int { return strings.Compare(a.DisplayName, b.DisplayName) })
+	return users
+}
+
+func (s *LDAPStore) User(id string) (User, bool) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return User{}, false
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return User{}, false
+	}
+	defer conn.Close()
+	res, err := conn.Search(ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=inetOrgPerson)", []string{"*", "createTimestamp"}, nil))
+	if err != nil || len(res.Entries) != 1 {
+		return User{}, false
+	}
+	return userFromLDAP(res.Entries[0]), true
+}
+
+func userFromLDAP(entry *ldap.Entry) User {
+	return User{ID: encodeID(entry.DN), DN: entry.DN, Username: entry.GetAttributeValue("uid"), FirstName: entry.GetAttributeValue("givenName"), LastName: entry.GetAttributeValue("sn"), DisplayName: first(entry.GetAttributeValue("displayName"), entry.GetAttributeValue("cn")), Email: entry.GetAttributeValue("mail"), Department: entry.GetAttributeValue("departmentNumber"), Title: entry.GetAttributeValue("title"), Phone: entry.GetAttributeValue("telephoneNumber"), Status: StatusActive, CreatedAt: ldapTime(entry.GetAttributeValue("createTimestamp")), UIDNumber: entry.GetAttributeValue("uidNumber"), GIDNumber: entry.GetAttributeValue("gidNumber"), HomeFolder: entry.GetAttributeValue("homeDirectory"), LoginShell: entry.GetAttributeValue("loginShell")}
+}
+
+func (s *LDAPStore) CreateUser(in UserInput) (User, error) {
+	dn := "uid=" + ldap.EscapeDN(in.Username) + "," + s.config.PeopleDN
+	request := ldap.NewAddRequest(dn, nil)
+	classes := []string{"top", "person", "organizationalPerson", "inetOrgPerson"}
+	if s.schema.LinuxAccountClass != "" {
+		classes = append(classes, "posixAccount")
+	}
+	request.Attribute("objectClass", classes)
+	addUserAttributes(request, in)
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return User{}, err
+	}
+	defer conn.Close()
+	if err := conn.Add(request); err != nil {
+		return User{}, err
+	}
+	return s.loadUser(dn)
+}
+
+func addUserAttributes(request *ldap.AddRequest, in UserInput) {
+	request.Attribute("uid", []string{in.Username})
+	request.Attribute("cn", []string{strings.TrimSpace(in.FirstName + " " + in.LastName)})
+	request.Attribute("sn", []string{in.LastName})
+	for name, value := range map[string]string{"givenName": in.FirstName, "displayName": strings.TrimSpace(in.FirstName + " " + in.LastName), "mail": in.Email, "departmentNumber": in.Department, "title": in.Title, "telephoneNumber": in.Phone, "uidNumber": in.UIDNumber, "gidNumber": in.GIDNumber, "homeDirectory": in.HomeFolder, "loginShell": in.LoginShell} {
+		if value != "" {
+			request.Attribute(name, []string{value})
+		}
+	}
+}
+
+func (s *LDAPStore) UpdateUser(id string, in UserInput) (User, error) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return User{}, ErrNotFound
+	}
+	request := ldap.NewModifyRequest(dn, nil)
+	for name, value := range map[string]string{"uid": in.Username, "cn": strings.TrimSpace(in.FirstName + " " + in.LastName), "sn": in.LastName, "givenName": in.FirstName, "displayName": strings.TrimSpace(in.FirstName + " " + in.LastName), "mail": in.Email, "departmentNumber": in.Department, "title": in.Title, "telephoneNumber": in.Phone, "uidNumber": in.UIDNumber, "gidNumber": in.GIDNumber, "homeDirectory": in.HomeFolder, "loginShell": in.LoginShell} {
+		if value == "" {
+			request.Delete(name, nil)
+		} else {
+			request.Replace(name, []string{value})
+		}
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return User{}, err
+	}
+	defer conn.Close()
+	if err := conn.Modify(request); err != nil {
+		return User{}, err
+	}
+	return s.loadUser(dn)
+}
+
+func (s *LDAPStore) loadUser(dn string) (User, error) {
+	user, ok := s.User(encodeID(dn))
+	if !ok {
+		return User{}, ErrNotFound
+	}
+	return user, nil
+}
+func (s *LDAPStore) DeleteUser(id string) error { return s.deleteID(id) }
+
+func (s *LDAPStore) Computers(query, status string) []Computer {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return nil
+	}
+	defer conn.Close()
+	filter := "(objectClass=device)"
+	if q := strings.TrimSpace(query); q != "" {
+		q = ldap.EscapeFilter(q)
+		filter = fmt.Sprintf("(&(objectClass=device)(|(cn=*%s*)(ipHostNumber=*%s*)(serialNumber=*%s*)(description=*%s*)))", q, q, q, q)
+	}
+	res, err := conn.Search(ldap.NewSearchRequest(s.config.ComputersDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 10, false, filter, []string{"*", "modifyTimestamp"}, nil))
+	if err != nil {
+		return nil
+	}
+	computers := make([]Computer, 0, len(res.Entries))
+	for _, entry := range res.Entries {
+		computers = append(computers, computerFromLDAP(entry))
+	}
+	slices.SortFunc(computers, func(a, b Computer) int { return strings.Compare(a.Name, b.Name) })
+	return computers
+}
+
+func (s *LDAPStore) Computer(id string) (Computer, bool) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return Computer{}, false
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return Computer{}, false
+	}
+	defer conn.Close()
+	res, err := conn.Search(ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=device)", []string{"*", "modifyTimestamp"}, nil))
+	if err != nil || len(res.Entries) != 1 {
+		return Computer{}, false
+	}
+	return computerFromLDAP(res.Entries[0]), true
+}
+func computerFromLDAP(entry *ldap.Entry) Computer {
+	return Computer{ID: encodeID(entry.DN), DN: entry.DN, Name: entry.GetAttributeValue("cn"), IPAddress: entry.GetAttributeValue("ipHostNumber"), OS: entry.GetAttributeValue("serialNumber"), Owner: entry.GetAttributeValue("owner"), Location: entry.GetAttributeValue("l"), Status: StatusActive, LastSeen: ldapTime(entry.GetAttributeValue("modifyTimestamp")), Description: entry.GetAttributeValue("description")}
+}
+func (s *LDAPStore) CreateComputer(in ComputerInput) (Computer, error) {
+	dn := "cn=" + ldap.EscapeDN(in.Name) + "," + s.config.ComputersDN
+	request := ldap.NewAddRequest(dn, nil)
+	classes := []string{"top", "device"}
+	if s.schema.NetworkHostClass != "" && in.IPAddress != "" {
+		classes = append(classes, "ipHost")
+	}
+	request.Attribute("objectClass", classes)
+	request.Attribute("cn", []string{in.Name})
+	addComputerAttributes(request, in)
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return Computer{}, err
+	}
+	defer conn.Close()
+	if err := conn.Add(request); err != nil {
+		return Computer{}, err
+	}
+	return s.loadComputer(dn)
+}
+func addComputerAttributes(request *ldap.AddRequest, in ComputerInput) {
+	for name, value := range map[string]string{"ipHostNumber": in.IPAddress, "serialNumber": in.OS, "owner": in.Owner, "l": in.Location, "description": in.Description} {
+		if value != "" {
+			request.Attribute(name, []string{value})
+		}
+	}
+}
+func (s *LDAPStore) UpdateComputer(id string, in ComputerInput) (Computer, error) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return Computer{}, ErrNotFound
+	}
+	request := ldap.NewModifyRequest(dn, nil)
+	for name, value := range map[string]string{"cn": in.Name, "ipHostNumber": in.IPAddress, "serialNumber": in.OS, "owner": in.Owner, "l": in.Location, "description": in.Description} {
+		if value == "" {
+			request.Delete(name, nil)
+		} else {
+			request.Replace(name, []string{value})
+		}
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return Computer{}, err
+	}
+	defer conn.Close()
+	if err := conn.Modify(request); err != nil {
+		return Computer{}, err
+	}
+	return s.loadComputer(dn)
+}
+func (s *LDAPStore) loadComputer(dn string) (Computer, error) {
+	computer, ok := s.Computer(encodeID(dn))
+	if !ok {
+		return Computer{}, ErrNotFound
+	}
+	return computer, nil
+}
+func (s *LDAPStore) DeleteComputer(id string) error { return s.deleteID(id) }
+
+func (s *LDAPStore) Entries(query string) ([]DirectoryEntry, error) {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	filter := "(objectClass=*)"
+	if strings.TrimSpace(query) != "" {
+		escaped := ldap.EscapeFilter(strings.TrimSpace(query))
+		filter = fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(description=*%s*))", escaped, escaped, escaped, escaped)
+	}
+	result, err := conn.Search(ldap.NewSearchRequest(s.config.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, filter, []string{"*", "+"}, nil))
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]DirectoryEntry, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		entries = append(entries, s.directoryEntry(entry))
+	}
+	slices.SortFunc(entries, func(a, b DirectoryEntry) int { return strings.Compare(a.DN, b.DN) })
+	return entries, nil
+}
+
+func (s *LDAPStore) Entry(id string) (DirectoryEntry, error) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return DirectoryEntry{}, ErrNotFound
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return DirectoryEntry{}, err
+	}
+	defer conn.Close()
+	result, err := conn.Search(ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"*", "+"}, nil))
+	if err != nil || len(result.Entries) != 1 {
+		return DirectoryEntry{}, ErrNotFound
+	}
+	return s.directoryEntry(result.Entries[0]), nil
+}
+
+func (s *LDAPStore) directoryEntry(entry *ldap.Entry) DirectoryEntry {
+	values := map[string][]string{}
+	for _, attribute := range entry.Attributes {
+		values[attribute.Name] = append([]string(nil), attribute.Values...)
+	}
+	classes := entry.GetAttributeValues("objectClass")
+	name := entry.DN
+	if parsed, err := ldap.ParseDN(entry.DN); err == nil && len(parsed.RDNs) > 0 && len(parsed.RDNs[0].Attributes) > 0 {
+		name = parsed.RDNs[0].Attributes[0].Value
+	}
+	return DirectoryEntry{ID: encodeID(entry.DN), DN: entry.DN, Name: name, ObjectClasses: classes, Fields: s.schema.FieldsFor(classes, values)}
+}
+
+func (s *LDAPStore) CreateEntry(parentDN string, classes []string, namingAttribute string, values map[string][]string) (DirectoryEntry, error) {
+	if !dnWithin(parentDN, s.config.BaseDN) {
+		return DirectoryEntry{}, errors.New("parent is outside the directory base")
+	}
+	namingValues := valuesFor(values, namingAttribute)
+	if len(namingValues) == 0 || namingValues[0] == "" {
+		return DirectoryEntry{}, errors.New("entry name value is required")
+	}
+	dn := ldap.EscapeDN(namingAttribute) + "=" + ldap.EscapeDN(namingValues[0]) + "," + parentDN
+	request := ldap.NewAddRequest(dn, nil)
+	request.Attribute("objectClass", classes)
+	for name, attributeValues := range values {
+		if strings.EqualFold(name, "objectClass") || len(attributeValues) == 0 {
+			continue
+		}
+		request.Attribute(name, attributeValues)
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return DirectoryEntry{}, err
+	}
+	defer conn.Close()
+	if err := conn.Add(request); err != nil {
+		return DirectoryEntry{}, err
+	}
+	return s.Entry(encodeID(dn))
+}
+
+func (s *LDAPStore) UpdateEntry(id string, values map[string][]string) (DirectoryEntry, error) {
+	current, err := s.Entry(id)
+	if err != nil {
+		return DirectoryEntry{}, err
+	}
+	request := ldap.NewModifyRequest(current.DN, nil)
+	for _, field := range current.Fields {
+		if field.ReadOnly {
+			continue
+		}
+		newValues, submitted := submittedValues(values, field.Name)
+		if !submitted {
+			continue
+		}
+		if field.Sensitive && len(newValues) == 0 {
+			continue
+		}
+		if slices.Equal(field.Values, newValues) {
+			continue
+		}
+		if len(newValues) == 0 {
+			request.Delete(field.Name, nil)
+		} else {
+			request.Replace(field.Name, newValues)
+		}
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return DirectoryEntry{}, err
+	}
+	defer conn.Close()
+	if err := conn.Modify(request); err != nil {
+		return DirectoryEntry{}, err
+	}
+	return s.Entry(id)
+}
+
+func submittedValues(values map[string][]string, name string) ([]string, bool) {
+	for key, value := range values {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+	return nil, false
+}
+func (s *LDAPStore) DeleteEntry(id string) error { return s.deleteID(id) }
+func dnWithin(dn, base string) bool {
+	parsed, err := ldap.ParseDN(dn)
+	if err != nil {
+		return false
+	}
+	parsedBase, err := ldap.ParseDN(base)
+	if err != nil {
+		return false
+	}
+	return parsedBase.AncestorOfFold(parsed) || parsed.EqualFold(parsedBase)
+}
+func (s *LDAPStore) deleteID(id string) error {
+	dn, err := decodeID(id)
+	if err != nil {
+		return ErrNotFound
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return conn.Del(ldap.NewDelRequest(dn, nil))
+}
+
+func encodeID(dn string) string { return base64.RawURLEncoding.EncodeToString([]byte(dn)) }
+func decodeID(id string) (string, error) {
+	value, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil || len(value) == 0 {
+		return "", ErrNotFound
+	}
+	return string(value), nil
+}
+func first(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return "Unknown"
+}
+func ldapTime(value string) time.Time {
+	for _, layout := range []string{"20060102150405Z", "20060102150405.000000Z"} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed
+		}
+	}
+	return time.Time{}
+}

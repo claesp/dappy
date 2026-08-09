@@ -4,66 +4,67 @@ Last update: 2026-08-09
 
 ## Release state
 
-The first prototype is complete. It provides a full server-rendered workflow for fake people and computer data. It is suitable for interface review and local development. It is not suitable for production use.
+Dappy connects to the included OpenLDAP service. An administrator must sign in with an OpenLDAP administrator account. Dappy reads entries and schema information from the live server. People and computer changes now update OpenLDAP.
 
-## Decisions
+The release is suitable for local development and interface review. The development credentials and plain LDAP connection are not suitable for production.
 
-### Server-rendered interface
+## Main decisions
 
-The application uses Go `html/template`, standard HTML forms, and CSS. It uses no JavaScript. Each action returns a full page or redirects to a new page. This meets the current user interface needs with low complexity.
+### Schema-driven directory
 
-### Go dependencies
+Dappy does not use one fixed LDAP schema as its main data model. It reads `objectClasses` and `attributeTypes` from the subschema entry reported by the server. It resolves inherited required and optional fields. The generic directory editor uses those results.
 
-The application uses only the Go standard library. No external Go package gives enough value in the current prototype. This decision must be reviewed when live LDAP support is added. LDAP protocol and password controls are not good candidates for a new custom implementation.
+Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
-### Storage boundary
+Focused People and Computers pages are convenience views. They use `inetOrgPerson`, `posixAccount`, `device`, and `ipHost` only when the server reports those classes. The general Directory pages support other structural and auxiliary classes.
 
-The `directory.Store` interface separates the web application from storage. `MemoryStore` is the current implementation. A later `LDAPStore` can implement the same operations.
+### LDAP dependency
 
-### Fake data
+Dappy uses `github.com/go-ldap/ldap/v3` version 3.4.14. The package uses the MIT license. The Go standard library has no LDAP client. The package provides tested LDAP encoding, escaping, Bind, search, schema access, and update operations. This value is greater than the maintenance and supply-chain cost of the dependency.
 
-Fake people and computers are created at process start. Changes are not saved after a restart. The data uses the reserved `.test` domain.
+`go.sum` records module checksums. `go mod verify` passes.
 
-### OpenLDAP container
+`govulncheck` reports no reachable vulnerabilities. It reports GO-2026-5932 in the indirect `golang.org/x/crypto/openpgp` package. Dappy and the LDAP client paths used by Dappy do not import or call that package. The advisory has no fixed release because the OpenPGP package is unmaintained. Review this result when the LDAP dependency changes.
 
-The Compose file provides an optional OpenLDAP service with a small LDIF data set. It supports integration work in the next phase. The application does not send data to this service yet.
+### Authentication and sessions
 
-### Visual direction
+Login performs an LDAP Bind with the configured administrator DN. Only that administrator DN can start a Dappy session in this release. Dappy does not store the login password in the session.
 
-The interface uses a dark fixed navigation area, high-contrast content cards, clear account states, compact tables, and responsive forms. The layout changes to a top navigation area on small screens. The design favors quick scanning and common directory tasks.
+Session and form tokens use `crypto/rand`. Sessions are kept in process memory for eight hours. Cookies are HTTP-only and use strict same-site rules. Production HTTPS must enable secure cookies.
+
+### Service bind
+
+Dappy uses a configured bind account for directory reads and writes after login. The development service uses the administrator account. A production service must use a restricted account and an external secret source.
 
 ## Completed
 
-- New Go module and Git repository structure
-- People and computer data models
-- Thread-safe fake data store
-- Overview, list, detail, create, edit, and delete pages
-- Search and status filters
-- Server-side validation
-- Responsive CSS with no remote assets
-- HTTP security headers and health route
-- Unit and request tests
-- Application container build
-- OpenLDAP development container and seed LDIF
-- Initial operator and developer documents
+- Live OpenLDAP connection and schema discovery
+- Administrator login and logout
+- Route protection, session rotation, and CSRF checks
+- Generic directory search, detail, create, edit, and delete pages
+- Structural and auxiliary entry type selection
+- Inherited schema field resolution
+- Protection for server-controlled and unsupported binary fields
+- Focused people and computer workflows backed by OpenLDAP
+- Container health and live integration tests
+- Unit, HTTP, race, vet, and module-integrity checks
 
 ## Known limits
 
-- No authentication or role-based access control
-- No live LDAP connection
-- No data persistence
-- No CSRF token checks
-- No audit history
-- No group management pages
-- Delete forms do not have an interactive confirmation because the interface has no JavaScript
-- The OpenLDAP container image must be reviewed before production use
+- Sessions are lost when the application restarts.
+- The application does not write an audit log.
+- The development connection uses plain LDAP.
+- The generic editor does not rename an existing distinguished name.
+- Binary field values are read-only until a safe editor exists for their syntax.
+- DIT content rules and name forms are not yet used to restrict forms. OpenLDAP remains the final schema validator.
+- Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
+- The development OpenLDAP image is old and must be replaced or reviewed before production use.
 
 ## Next work
 
-1. Define the LDAP base DNs, object classes, attributes, and access rules for the target environment.
-2. Select and review a maintained Go LDAP client.
-3. Add a read-only LDAP connection and integration tests.
-4. Add secure sign-in, sessions, roles, CSRF protection, and audit records.
-5. Add group management and bulk actions.
-6. Add password set and reset flows with secure LDAP controls.
-7. Perform accessibility and browser tests.
+1. Read DIT content rules and name forms when a server supplies them.
+2. Add entry rename and move operations.
+3. Add role rules for delegated administrators.
+4. Add persistent sessions and audit records.
+5. Add LDAPS and StartTLS integration tests.
+6. Add safe editors for selected binary and time syntaxes.

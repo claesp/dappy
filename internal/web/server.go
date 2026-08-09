@@ -2,14 +2,17 @@ package web
 
 import (
 	"embed"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
+	"dappy/internal/auth"
 	"dappy/internal/directory"
 )
 
@@ -17,9 +20,12 @@ import (
 var assets embed.FS
 
 type Server struct {
-	store     directory.Store
-	templates *template.Template
-	mux       *http.ServeMux
+	store                  directory.Store
+	authenticator          directory.Authenticator
+	sessions               *auth.Sessions
+	templates              *template.Template
+	mux                    *http.ServeMux
+	authenticationDisabled bool
 }
 type pageData struct {
 	Title, Section, Query, Status, Flash string
@@ -30,10 +36,26 @@ type pageData struct {
 	Stats                                stats
 	Errors                               map[string]string
 	Editing                              bool
+	Schema                               directory.SchemaInfo
+	Identity                             directory.Identity
+	CSRFToken, LoginError                string
+	Entries                              []directory.DirectoryEntry
+	Entry                                directory.DirectoryEntry
+	Classes                              []directory.ObjectClass
+	AuxClasses                           []directory.ObjectClass
+	SelectedClasses                      []string
+	PageError                            string
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 
-func New(store directory.Store) (*Server, error) {
+type Option func(*Server)
+
+func WithSecureCookies(secure bool) Option {
+	return func(s *Server) { s.sessions = auth.NewSessions(8*time.Hour, secure) }
+}
+func WithAuthenticationDisabled() Option { return func(s *Server) { s.authenticationDisabled = true } }
+
+func New(store directory.Store, options ...Option) (*Server, error) {
 	funcs := template.FuncMap{"initials": initials, "relativeTime": relativeTime, "date": func(t time.Time) string {
 		if t.IsZero() {
 			return "Never"
@@ -44,11 +66,18 @@ func New(store directory.Store) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{store: store, templates: t, mux: http.NewServeMux()}
+	authenticator, ok := store.(directory.Authenticator)
+	if !ok {
+		return nil, errors.New("directory store does not support authentication")
+	}
+	s := &Server{store: store, authenticator: authenticator, sessions: auth.NewSessions(8*time.Hour, false), templates: t, mux: http.NewServeMux()}
+	for _, option := range options {
+		option(s)
+	}
 	s.routes()
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return securityHeaders(s.mux) }
+func (s *Server) Handler() http.Handler { return securityHeaders(s.authentication(s.mux)) }
 func (s *Server) routes() {
 	static, _ := fs.Sub(assets, "static")
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
@@ -67,12 +96,32 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /computers/{id}/edit", s.computerEdit)
 	s.mux.HandleFunc("POST /computers/{id}", s.computerUpdate)
 	s.mux.HandleFunc("POST /computers/{id}/delete", s.computerDelete)
+	s.mux.HandleFunc("GET /directory", s.directoryEntries)
+	s.mux.HandleFunc("GET /directory/new", s.directoryNew)
+	s.mux.HandleFunc("POST /directory", s.directoryCreate)
+	s.mux.HandleFunc("GET /directory/{id}", s.directoryDetail)
+	s.mux.HandleFunc("GET /directory/{id}/edit", s.directoryEdit)
+	s.mux.HandleFunc("POST /directory/{id}", s.directoryUpdate)
+	s.mux.HandleFunc("POST /directory/{id}/delete", s.directoryDelete)
+	s.mux.HandleFunc("GET /directory-schema", s.schemaPage)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := s.store.Entries(""); err != nil {
+			http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	s.mux.HandleFunc("GET /login", s.loginPage)
+	s.mux.HandleFunc("POST /login", s.login)
+	s.mux.HandleFunc("POST /logout", s.logout)
 }
-func (s *Server) render(w http.ResponseWriter, name string, data pageData) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data pageData) {
+	data.Schema = s.store.Schema()
+	if session, ok := auth.SessionFromContext(r.Context()); ok {
+		data.Identity = session.Identity
+		data.CSRFToken = session.CSRFToken
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	if err := s.templates.ExecuteTemplate(w, name, data); err != nil {
 		http.Error(w, "The page could not be rendered.", http.StatusInternalServerError)
@@ -98,11 +147,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if len(computers) > 4 {
 		computers = computers[:4]
 	}
-	s.render(w, "dashboard.html", pageData{Title: "Overview", Section: "dashboard", Users: users, Computers: computers, Stats: st, Flash: r.URL.Query().Get("notice")})
+	s.render(w, r, "dashboard.html", pageData{Title: "Overview", Section: "dashboard", Users: users, Computers: computers, Stats: st, Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
-	s.render(w, "users.html", pageData{Title: "People", Section: "users", Query: q, Status: st, Users: s.store.Users(q, st), Flash: r.URL.Query().Get("notice")})
+	s.render(w, r, "users.html", pageData{Title: "People", Section: "users", Query: q, Status: st, Users: s.store.Users(q, st), Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) userDetail(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.store.User(r.PathValue("id"))
@@ -110,15 +159,15 @@ func (s *Server) userDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "user-detail.html", pageData{Title: v.DisplayName, Section: "users", User: v, Flash: r.URL.Query().Get("notice")})
+	s.render(w, r, "user-detail.html", pageData{Title: v.DisplayName, Section: "users", User: v, Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) userNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "user-form.html", pageData{Title: "Add person", Section: "users", User: directory.User{Status: directory.StatusActive}})
+	s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: directory.User{Status: directory.StatusActive, LoginShell: "/bin/bash"}})
 }
 func userInput(r *http.Request) directory.UserInput {
-	return directory.UserInput{Username: strings.TrimSpace(r.FormValue("username")), FirstName: strings.TrimSpace(r.FormValue("first_name")), LastName: strings.TrimSpace(r.FormValue("last_name")), Email: strings.TrimSpace(r.FormValue("email")), Department: strings.TrimSpace(r.FormValue("department")), Title: strings.TrimSpace(r.FormValue("title")), Phone: strings.TrimSpace(r.FormValue("phone")), Status: directory.Status(r.FormValue("status"))}
+	return directory.UserInput{Username: strings.TrimSpace(r.FormValue("username")), FirstName: strings.TrimSpace(r.FormValue("first_name")), LastName: strings.TrimSpace(r.FormValue("last_name")), Email: strings.TrimSpace(r.FormValue("email")), Department: strings.TrimSpace(r.FormValue("department")), Title: strings.TrimSpace(r.FormValue("title")), Phone: strings.TrimSpace(r.FormValue("phone")), UIDNumber: strings.TrimSpace(r.FormValue("uid_number")), GIDNumber: strings.TrimSpace(r.FormValue("gid_number")), HomeFolder: strings.TrimSpace(r.FormValue("home_folder")), LoginShell: strings.TrimSpace(r.FormValue("login_shell")), Status: directory.Status(r.FormValue("status"))}
 }
-func validateUser(v directory.UserInput) map[string]string {
+func validateUser(v directory.UserInput, schema directory.SchemaInfo) map[string]string {
 	e := map[string]string{}
 	if v.FirstName == "" {
 		e["first_name"] = "Enter a first name."
@@ -135,18 +184,46 @@ func validateUser(v directory.UserInput) map[string]string {
 	if v.Status != directory.StatusActive && v.Status != directory.StatusDisabled {
 		e["status"] = "Select a valid status."
 	}
+	if v.UIDNumber != "" {
+		if _, err := strconv.ParseUint(v.UIDNumber, 10, 32); err != nil {
+			e["uid_number"] = "Enter a whole Linux user ID."
+		}
+	}
+	if v.GIDNumber != "" {
+		if _, err := strconv.ParseUint(v.GIDNumber, 10, 32); err != nil {
+			e["gid_number"] = "Enter a whole primary group ID."
+		}
+	}
+	if schema.Live && schema.LinuxAccountClass != "" {
+		if v.UIDNumber == "" {
+			e["uid_number"] = "Enter a Linux user ID."
+		}
+		if v.GIDNumber == "" {
+			e["gid_number"] = "Enter a primary group ID."
+		}
+		if v.HomeFolder == "" {
+			e["home_folder"] = "Enter a home folder."
+		}
+		if v.LoginShell == "" {
+			e["login_shell"] = "Enter a login shell."
+		}
+	}
 	return e
 }
 func userFromInput(v directory.UserInput) directory.User {
-	return directory.User{Username: v.Username, FirstName: v.FirstName, LastName: v.LastName, DisplayName: strings.TrimSpace(v.FirstName + " " + v.LastName), Email: v.Email, Department: v.Department, Title: v.Title, Phone: v.Phone, Status: v.Status}
+	return directory.User{Username: v.Username, FirstName: v.FirstName, LastName: v.LastName, DisplayName: strings.TrimSpace(v.FirstName + " " + v.LastName), Email: v.Email, Department: v.Department, Title: v.Title, Phone: v.Phone, Status: v.Status, UIDNumber: v.UIDNumber, GIDNumber: v.GIDNumber, HomeFolder: v.HomeFolder, LoginShell: v.LoginShell}
 }
 func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 	v := userInput(r)
-	if e := validateUser(v); len(e) > 0 {
-		s.render(w, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), Errors: e})
+	if e := validateUser(v, s.store.Schema()); len(e) > 0 {
+		s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), Errors: e})
 		return
 	}
-	u, _ := s.store.CreateUser(v)
+	u, err := s.store.CreateUser(v)
+	if err != nil {
+		s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), PageError: "OpenLDAP rejected the new person: " + friendlyLDAPError(err)})
+		return
+	}
 	redirect(w, r, "/users/"+u.ID, "Person created.")
 }
 func (s *Server) userEdit(w http.ResponseWriter, r *http.Request) {
@@ -155,15 +232,15 @@ func (s *Server) userEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "user-form.html", pageData{Title: "Edit " + v.DisplayName, Section: "users", User: v, Editing: true})
+	s.render(w, r, "user-form.html", pageData{Title: "Edit " + v.DisplayName, Section: "users", User: v, Editing: true})
 }
 func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	v := userInput(r)
-	if e := validateUser(v); len(e) > 0 {
+	if e := validateUser(v, s.store.Schema()); len(e) > 0 {
 		u := userFromInput(v)
 		u.ID = id
-		s.render(w, "user-form.html", pageData{Title: "Edit " + u.DisplayName, Section: "users", User: u, Errors: e, Editing: true})
+		s.render(w, r, "user-form.html", pageData{Title: "Edit " + u.DisplayName, Section: "users", User: u, Errors: e, Editing: true})
 		return
 	}
 	if _, err := s.store.UpdateUser(id, v); err != nil {
@@ -181,7 +258,7 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) computers(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
-	s.render(w, "computers.html", pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: s.store.Computers(q, st), Flash: r.URL.Query().Get("notice")})
+	s.render(w, r, "computers.html", pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: s.store.Computers(q, st), Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.store.Computer(r.PathValue("id"))
@@ -189,10 +266,10 @@ func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "computer-detail.html", pageData{Title: v.Name, Section: "computers", Computer: v, Flash: r.URL.Query().Get("notice")})
+	s.render(w, r, "computer-detail.html", pageData{Title: v.Name, Section: "computers", Computer: v, Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) computerNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: directory.Computer{Status: directory.StatusActive}})
+	s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: directory.Computer{Status: directory.StatusActive}, Users: s.store.Users("", "")})
 }
 func computerInput(r *http.Request) directory.ComputerInput {
 	return directory.ComputerInput{Name: strings.TrimSpace(r.FormValue("name")), FQDN: strings.TrimSpace(r.FormValue("fqdn")), IPAddress: strings.TrimSpace(r.FormValue("ip_address")), OS: strings.TrimSpace(r.FormValue("os")), Owner: strings.TrimSpace(r.FormValue("owner")), Location: strings.TrimSpace(r.FormValue("location")), Description: strings.TrimSpace(r.FormValue("description")), Status: directory.Status(r.FormValue("status"))}
@@ -216,10 +293,14 @@ func computerFromInput(v directory.ComputerInput) directory.Computer {
 func (s *Server) computerCreate(w http.ResponseWriter, r *http.Request) {
 	v := computerInput(r)
 	if e := validateComputer(v); len(e) > 0 {
-		s.render(w, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), Errors: e})
+		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), Errors: e, Users: s.store.Users("", "")})
 		return
 	}
-	c, _ := s.store.CreateComputer(v)
+	c, err := s.store.CreateComputer(v)
+	if err != nil {
+		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), PageError: "OpenLDAP rejected the new computer: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
+		return
+	}
 	redirect(w, r, "/computers/"+c.ID, "Computer created.")
 }
 func (s *Server) computerEdit(w http.ResponseWriter, r *http.Request) {
@@ -228,7 +309,7 @@ func (s *Server) computerEdit(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.render(w, "computer-form.html", pageData{Title: "Edit " + v.Name, Section: "computers", Computer: v, Editing: true})
+	s.render(w, r, "computer-form.html", pageData{Title: "Edit " + v.Name, Section: "computers", Computer: v, Editing: true, Users: s.store.Users("", "")})
 }
 func (s *Server) computerUpdate(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
@@ -236,7 +317,7 @@ func (s *Server) computerUpdate(w http.ResponseWriter, r *http.Request) {
 	if e := validateComputer(v); len(e) > 0 {
 		c := computerFromInput(v)
 		c.ID = id
-		s.render(w, "computer-form.html", pageData{Title: "Edit " + c.Name, Section: "computers", Computer: c, Errors: e, Editing: true})
+		s.render(w, r, "computer-form.html", pageData{Title: "Edit " + c.Name, Section: "computers", Computer: c, Errors: e, Editing: true, Users: s.store.Users("", "")})
 		return
 	}
 	if _, err := s.store.UpdateComputer(id, v); err != nil {
@@ -251,6 +332,144 @@ func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirect(w, r, "/computers", "Computer deleted.")
+}
+
+func (s *Server) schemaPage(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, "schema.html", pageData{Title: "Directory fields", Section: "schema"})
+}
+func (s *Server) directoryEntries(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.Entries(r.URL.Query().Get("q"))
+	data := pageData{Title: "Directory", Section: "directory", Query: r.URL.Query().Get("q"), Entries: entries}
+	if err != nil {
+		data.PageError = "The directory could not be read."
+	}
+	s.render(w, r, "directory.html", data)
+}
+func (s *Server) directoryDetail(w http.ResponseWriter, r *http.Request) {
+	entry, err := s.store.Entry(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.render(w, r, "entry-detail.html", pageData{Title: entry.Name, Section: "directory", Entry: entry, Flash: r.URL.Query().Get("notice")})
+}
+func (s *Server) directoryNew(w http.ResponseWriter, r *http.Request) {
+	class := r.URL.Query().Get("class")
+	data := pageData{Title: "Add directory entry", Section: "directory", Classes: creatableClasses(s.store.Schema()), AuxClasses: auxiliaryClasses(s.store.Schema())}
+	if class != "" {
+		data.SelectedClasses = append([]string{class}, r.URL.Query()["aux"]...)
+		data.Entry = directory.DirectoryEntry{ObjectClasses: data.SelectedClasses, Fields: s.store.Schema().FieldsFor(data.SelectedClasses, nil)}
+	}
+	s.render(w, r, "entry-form.html", data)
+}
+func (s *Server) directoryCreate(w http.ResponseWriter, r *http.Request) {
+	classes := r.Form["object_class"]
+	values := entryFormValues(r)
+	data := pageData{Title: "Add directory entry", Section: "directory", SelectedClasses: classes, Classes: creatableClasses(s.store.Schema()), Entry: directory.DirectoryEntry{ObjectClasses: classes, Fields: s.store.Schema().FieldsFor(classes, values)}}
+	if err := validateEntryFields(data.Entry.Fields); err != "" {
+		data.PageError = err
+		s.render(w, r, "entry-form.html", data)
+		return
+	}
+	entry, err := s.store.CreateEntry(strings.TrimSpace(r.FormValue("parent_dn")), classes, r.FormValue("naming_attribute"), values)
+	if err != nil {
+		data.PageError = "OpenLDAP rejected the new entry: " + friendlyLDAPError(err)
+		s.render(w, r, "entry-form.html", data)
+		return
+	}
+	redirect(w, r, "/directory/"+entry.ID, "Directory entry created.")
+}
+func (s *Server) directoryEdit(w http.ResponseWriter, r *http.Request) {
+	entry, err := s.store.Entry(r.PathValue("id"))
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	s.render(w, r, "entry-form.html", pageData{Title: "Edit " + entry.Name, Section: "directory", Entry: entry, Editing: true, SelectedClasses: entry.ObjectClasses})
+}
+func (s *Server) directoryUpdate(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	current, err := s.store.Entry(id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	values := entryFormValues(r)
+	current.Fields = s.store.Schema().FieldsFor(current.ObjectClasses, values)
+	data := pageData{Title: "Edit " + current.Name, Section: "directory", Entry: current, Editing: true, SelectedClasses: current.ObjectClasses}
+	if message := validateEntryFields(current.Fields); message != "" {
+		data.PageError = message
+		s.render(w, r, "entry-form.html", data)
+		return
+	}
+	entry, err := s.store.UpdateEntry(id, values)
+	if err != nil {
+		data.PageError = "OpenLDAP rejected the changes: " + friendlyLDAPError(err)
+		s.render(w, r, "entry-form.html", data)
+		return
+	}
+	redirect(w, r, "/directory/"+entry.ID, "Directory entry updated.")
+}
+func (s *Server) directoryDelete(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.DeleteEntry(r.PathValue("id")); err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	redirect(w, r, "/directory", "Directory entry deleted.")
+}
+func creatableClasses(schema directory.SchemaInfo) []directory.ObjectClass {
+	classes := make([]directory.ObjectClass, 0)
+	for _, class := range schema.ObjectClasses {
+		if class.Kind == "STRUCTURAL" && !class.Obsolete && class.Name != "subentry" {
+			classes = append(classes, class)
+		}
+	}
+	return classes
+}
+func auxiliaryClasses(schema directory.SchemaInfo) []directory.ObjectClass {
+	var classes []directory.ObjectClass
+	for _, class := range schema.ObjectClasses {
+		if class.Kind == "AUXILIARY" && !class.Obsolete {
+			classes = append(classes, class)
+		}
+	}
+	return classes
+}
+func entryFormValues(r *http.Request) map[string][]string {
+	values := map[string][]string{}
+	for name, formValues := range r.Form {
+		if !strings.HasPrefix(name, "attr.") {
+			continue
+		}
+		attribute := strings.TrimPrefix(name, "attr.")
+		var parsed []string
+		for _, formValue := range formValues {
+			for _, line := range strings.Split(strings.ReplaceAll(formValue, "\r\n", "\n"), "\n") {
+				if value := strings.TrimSpace(line); value != "" {
+					parsed = append(parsed, value)
+				}
+			}
+		}
+		values[attribute] = parsed
+	}
+	return values
+}
+func validateEntryFields(fields []directory.EntryField) string {
+	for _, field := range fields {
+		if field.Required && !field.ReadOnly && len(field.Values) == 0 {
+			return field.Label + " is required."
+		}
+	}
+	return ""
+}
+func friendlyLDAPError(err error) string {
+	message := err.Error()
+	for code, friendly := range map[string]string{"Result Code 19": "A field value does not meet the directory rules.", "Result Code 32": "The selected directory location does not exist.", "Result Code 34": "The directory address is not valid.", "Result Code 50": "The administrator account cannot perform this action.", "Result Code 65": "The selected entry types do not allow one or more submitted fields.", "Result Code 66": "This entry cannot be changed in that way.", "Result Code 68": "An entry with this directory name already exists."} {
+		if strings.Contains(message, code) {
+			return friendly
+		}
+	}
+	return "The directory did not accept this request."
 }
 func redirect(w http.ResponseWriter, r *http.Request, path, notice string) {
 	http.Redirect(w, r, path+"?notice="+url.QueryEscape(notice), http.StatusSeeOther)
@@ -289,4 +508,57 @@ func securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "same-origin")
 		next.ServeHTTP(w, r)
 	})
+}
+
+func (s *Server) authentication(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authenticationDisabled {
+			session := auth.Session{Identity: directory.Identity{DN: "test", Name: "Test administrator", Username: "admin"}, CSRFToken: "test-csrf"}
+			next.ServeHTTP(w, r.WithContext(auth.NewContext(r.Context(), session)))
+			return
+		}
+		public := r.URL.Path == "/login" || r.URL.Path == "/healthz" || strings.HasPrefix(r.URL.Path, "/static/")
+		session, err := s.sessions.Ensure(w, r)
+		if err != nil {
+			http.Error(w, "A secure session could not be created.", http.StatusInternalServerError)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil || !s.sessions.ValidCSRF(session, r.FormValue("csrf_token")) {
+				http.Error(w, "The form has expired. Reload the page and try again.", http.StatusForbidden)
+				return
+			}
+		}
+		if !public && !session.Authenticated() {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(auth.NewContext(r.Context(), session)))
+	})
+}
+
+func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	if session, ok := auth.SessionFromContext(r.Context()); ok && session.Authenticated() {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	s.render(w, r, "login.html", pageData{Title: "Sign in"})
+}
+
+func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	identity, err := s.authenticator.Authenticate(strings.TrimSpace(r.FormValue("username")), r.FormValue("password"))
+	if err != nil {
+		s.render(w, r, "login.html", pageData{Title: "Sign in", LoginError: "The administrator name or password is not correct."})
+		return
+	}
+	if _, err := s.sessions.Login(w, r, identity); err != nil {
+		http.Error(w, "A secure session could not be created.", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	s.sessions.Logout(w, r)
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

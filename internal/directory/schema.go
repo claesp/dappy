@@ -1,0 +1,270 @@
+package directory
+
+import (
+	"sort"
+	"strings"
+	"unicode"
+)
+
+var friendlyAttributes = map[string]string{
+	"cn": "Name", "sn": "Last name", "givenname": "First name", "displayname": "Display name", "uid": "Username",
+	"mail": "Email address", "telephonenumber": "Phone number", "mobile": "Mobile number", "departmentnumber": "Department",
+	"title": "Job title", "description": "Description", "uidnumber": "Linux user ID", "gidnumber": "Primary group ID",
+	"homedirectory": "Home folder", "loginshell": "Login shell", "iphostnumber": "Network address", "macaddress": "Hardware address",
+	"serialnumber": "Serial number", "owner": "Owner", "manager": "Manager", "l": "Location", "ou": "Team or unit", "o": "Organization",
+	"userpassword": "Password", "objectclass": "Entry types", "member": "Members", "uniquemember": "Members",
+}
+
+func FriendlyName(name string) string {
+	if label, ok := friendlyAttributes[strings.ToLower(name)]; ok {
+		return label
+	}
+	var output []rune
+	for index, value := range name {
+		if index > 0 && unicode.IsUpper(value) {
+			output = append(output, ' ')
+			value = unicode.ToLower(value)
+		}
+		output = append(output, value)
+	}
+	label := strings.TrimSpace(string(output))
+	if label == "" {
+		return "Unnamed field"
+	}
+	runes := []rune(label)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
+}
+
+func parseObjectClass(definition string) ObjectClass {
+	tokens := schemaTokens(definition)
+	item := ObjectClass{OID: firstToken(tokens), Kind: "STRUCTURAL"}
+	for index := 1; index < len(tokens); index++ {
+		switch strings.ToUpper(tokens[index]) {
+		case "NAME":
+			names := nextList(tokens, &index)
+			if len(names) > 0 {
+				item.Name = names[0]
+				item.Aliases = names[1:]
+			}
+		case "DESC":
+			item.Description = nextValue(tokens, &index)
+		case "SUP":
+			item.Superiors = nextList(tokens, &index)
+			if len(item.Superiors) > 0 {
+				item.Superior = item.Superiors[0]
+			}
+		case "ABSTRACT", "STRUCTURAL", "AUXILIARY":
+			item.Kind = strings.ToUpper(tokens[index])
+		case "MUST":
+			item.Required = nextList(tokens, &index)
+		case "MAY":
+			item.Allowed = nextList(tokens, &index)
+		case "OBSOLETE":
+			item.Obsolete = true
+		}
+	}
+	if item.Name == "" {
+		item.Name = item.OID
+	}
+	return item
+}
+
+func parseAttributeType(definition string) AttributeType {
+	tokens := schemaTokens(definition)
+	item := AttributeType{OID: firstToken(tokens)}
+	for index := 1; index < len(tokens); index++ {
+		switch strings.ToUpper(tokens[index]) {
+		case "NAME":
+			names := nextList(tokens, &index)
+			if len(names) > 0 {
+				item.Name = names[0]
+				item.Aliases = names[1:]
+			}
+		case "DESC":
+			item.Description = nextValue(tokens, &index)
+		case "SUP":
+			item.Superior = nextValue(tokens, &index)
+		case "SYNTAX":
+			item.Syntax = strings.Split(nextValue(tokens, &index), "{")[0]
+		case "SINGLE-VALUE":
+			item.SingleValue = true
+		case "NO-USER-MODIFICATION":
+			item.ReadOnly = true
+		case "OBSOLETE":
+			item.Obsolete = true
+		case "USAGE":
+			if strings.ToLower(nextValue(tokens, &index)) != "userapplications" {
+				item.ReadOnly = true
+			}
+		}
+	}
+	if item.Name == "" {
+		item.Name = item.OID
+	}
+	return item
+}
+
+func schemaTokens(value string) []string {
+	var tokens []string
+	var current strings.Builder
+	quoted := false
+	flush := func() {
+		if current.Len() > 0 {
+			tokens = append(tokens, current.String())
+			current.Reset()
+		}
+	}
+	for _, character := range value {
+		if character == '\'' {
+			if quoted {
+				flush()
+			}
+			quoted = !quoted
+			continue
+		}
+		if quoted {
+			current.WriteRune(character)
+			continue
+		}
+		if unicode.IsSpace(character) || character == '(' || character == ')' || character == '$' {
+			flush()
+			continue
+		}
+		current.WriteRune(character)
+	}
+	flush()
+	return tokens
+}
+func firstToken(values []string) string {
+	if len(values) > 0 {
+		return values[0]
+	}
+	return ""
+}
+func nextValue(tokens []string, index *int) string {
+	if *index+1 < len(tokens) {
+		*index++
+		return tokens[*index]
+	}
+	return ""
+}
+func nextList(tokens []string, index *int) []string {
+	var output []string
+	for *index+1 < len(tokens) {
+		next := tokens[*index+1]
+		upper := strings.ToUpper(next)
+		if upper == "MAY" || upper == "MUST" || upper == "SUP" || upper == "DESC" || upper == "NAME" || upper == "STRUCTURAL" || upper == "AUXILIARY" || upper == "ABSTRACT" || upper == "OBSOLETE" {
+			break
+		}
+		*index++
+		output = append(output, next)
+	}
+	return output
+}
+
+func (schema SchemaInfo) FieldsFor(classes []string, values map[string][]string) []EntryField {
+	classesByName := map[string]ObjectClass{}
+	for _, item := range schema.ObjectClasses {
+		classesByName[strings.ToLower(item.Name)] = item
+		classesByName[item.OID] = item
+		for _, alias := range item.Aliases {
+			classesByName[strings.ToLower(alias)] = item
+		}
+	}
+	attributesByName := map[string]AttributeType{}
+	for _, item := range schema.AttributeTypes {
+		attributesByName[strings.ToLower(item.Name)] = item
+		attributesByName[item.OID] = item
+		for _, alias := range item.Aliases {
+			attributesByName[strings.ToLower(alias)] = item
+		}
+	}
+	required, allowed, seen := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	var addClass func(string)
+	addClass = func(name string) {
+		key := strings.ToLower(name)
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		item, ok := classesByName[key]
+		if !ok {
+			return
+		}
+		if len(item.Superiors) > 0 {
+			for _, superior := range item.Superiors {
+				addClass(superior)
+			}
+		} else if item.Superior != "" {
+			addClass(item.Superior)
+		}
+		for _, value := range item.Required {
+			required[strings.ToLower(value)] = true
+		}
+		for _, value := range item.Allowed {
+			allowed[strings.ToLower(value)] = true
+		}
+	}
+	for _, name := range classes {
+		addClass(name)
+	}
+	for name := range values {
+		allowed[strings.ToLower(name)] = true
+	}
+	keys := make([]string, 0, len(required)+len(allowed))
+	for key := range required {
+		keys = append(keys, key)
+	}
+	for key := range allowed {
+		if !required[key] {
+			keys = append(keys, key)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if required[keys[i]] != required[keys[j]] {
+			return required[keys[i]]
+		}
+		return FriendlyName(keys[i]) < FriendlyName(keys[j])
+	})
+	fields := make([]EntryField, 0, len(keys))
+	for _, key := range keys {
+		attribute := attributesByName[key]
+		for attribute.Syntax == "" && attribute.Superior != "" {
+			superior, ok := attributesByName[strings.ToLower(attribute.Superior)]
+			if !ok {
+				break
+			}
+			attribute.Syntax = superior.Syntax
+			attribute.SingleValue = attribute.SingleValue || superior.SingleValue
+			attribute.ReadOnly = attribute.ReadOnly || superior.ReadOnly
+			attribute.Superior = superior.Superior
+		}
+		name := attribute.Name
+		if name == "" {
+			name = key
+		}
+		sensitive := strings.EqualFold(name, "userPassword")
+		fields = append(fields, EntryField{Name: name, Label: FriendlyName(name), Description: attribute.Description, Syntax: attribute.Syntax, Values: valuesFor(values, name), Required: required[key], SingleValue: attribute.SingleValue, ReadOnly: attribute.ReadOnly || strings.EqualFold(name, "objectClass") || (!sensitive && !editableSyntax(attribute.Syntax)), Sensitive: sensitive})
+	}
+	return fields
+}
+
+func editableSyntax(syntax string) bool {
+	if syntax == "" {
+		return true
+	}
+	switch syntax {
+	case "1.3.6.1.4.1.1466.115.121.1.7", "1.3.6.1.4.1.1466.115.121.1.12", "1.3.6.1.4.1.1466.115.121.1.15", "1.3.6.1.4.1.1466.115.121.1.24", "1.3.6.1.4.1.1466.115.121.1.26", "1.3.6.1.4.1.1466.115.121.1.27", "1.3.6.1.4.1.1466.115.121.1.36", "1.3.6.1.4.1.1466.115.121.1.38", "1.3.6.1.4.1.1466.115.121.1.41", "1.3.6.1.4.1.1466.115.121.1.44", "1.3.6.1.4.1.1466.115.121.1.50", "1.3.6.1.1.16.1":
+		return true
+	}
+	return false
+}
+func valuesFor(values map[string][]string, name string) []string {
+	for key, value := range values {
+		if strings.EqualFold(key, name) {
+			return value
+		}
+	}
+	return nil
+}

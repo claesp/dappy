@@ -1,45 +1,40 @@
 # Architecture
 
-## Purpose
-
-Dappy gives an administrator one web interface for OpenLDAP people and Linux computer objects.
-
-## Current request flow
+## Request flow
 
 ```text
 Browser
-  -> Go HTTP router
-  -> Page handler and validation
-  -> directory.Store interface
-  -> MemoryStore with fake data
-  -> Go HTML template
+  -> authentication and form protection
+  -> Go HTTP handler
+  -> directory.Store
+  -> LDAP Bind, search, or update
+  -> OpenLDAP
+  -> schema-aware HTML template
   -> Browser
 ```
 
-The browser loads one local CSS file. It does not load or run JavaScript.
+The browser loads one local CSS file. It does not run JavaScript.
 
 ## Packages
 
-`cmd/dappy` starts the HTTP service.
+`cmd/dappy` reads settings and starts the HTTP service.
 
-`internal/directory` owns the people and computer models. It also defines the storage interface and the fake store.
+`internal/auth` creates secure session and form tokens. It stores sessions in memory.
+
+`internal/directory` owns LDAP access, schema parsing, friendly field names, and focused people and computer adapters.
 
 `internal/web` owns routes, validation, templates, and static files.
 
-## Data model
+## Schema boundary
 
-A person has a directory ID, username, name, contact details, work details, status, groups, and account dates.
+OpenLDAP is the source of truth for fields and entry types. Dappy reads the subschema location from the root server entry. It then reads object class and attribute type definitions.
 
-A computer has a directory ID, host names, network address, operating system, owner, location, status, last seen time, and description.
+The generic editor resolves class inheritance. It combines required and optional fields from every selected structural and auxiliary class. It includes existing fields even when a class definition does not list them. This prevents data loss for local extensions.
 
-The fake model is broader than the current seed LDIF. The exact LDAP attribute mapping is deferred until the target directory schema is known.
+Dappy does not decode an unknown binary syntax. It keeps that field read-only. OpenLDAP performs final validation for server-specific constraints.
 
 ## Security boundary
 
-This prototype does not have a production security boundary. It listens on plain HTTP and trusts every request. Basic response headers reduce browser risk, but they do not replace authentication, authorization, TLS, CSRF protection, and audit records.
+Every management page requires an authenticated session. The login password is used for one LDAP Bind and is then discarded. A separate configured account performs later directory operations.
 
-## Planned LDAP design
-
-Add an `LDAPStore` that implements `directory.Store`. Keep LDAP distinguished names and schema mapping inside that package. The web package must not build LDAP filters or distinguished names.
-
-Use escaped LDAP filters and distinguished names. Use TLS certificate checks. Use a restricted service account. Make destructive operations explicit and record all changes in an audit log.
+Every state-changing form includes a session-bound token. Session identifiers and form tokens use cryptographically secure random bytes. LDAP filters, names, and distinguished names use the escaping functions from the LDAP client.

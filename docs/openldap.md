@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The OpenLDAP container is a development target for later integration. The Dappy application does not connect to it in the current release.
+The OpenLDAP container is the live directory for local development. Dappy discovers its schema and reads and writes its entries.
 
 ## Start the service
 
@@ -17,6 +17,15 @@ Development settings:
 - Base DN: `dc=example,dc=test`
 - Administrator DN: `cn=admin,dc=example,dc=test`
 - Administrator password: `development-only`
+
+Dappy uses these environment settings in `compose.yaml`:
+
+- `DAPPY_LDAP_URL`: LDAP server address
+- `DAPPY_LDAP_BASE_DN`: directory search base
+- `DAPPY_LDAP_BIND_DN`: account used for directory operations
+- `DAPPY_LDAP_BIND_PASSWORD`: operation account password
+- `DAPPY_LDAP_ADMIN_DN`: account allowed to sign in as administrator
+- `DAPPY_SECURE_COOKIES`: set to `true` behind production HTTPS
 
 Warning: These values are public development values. Do not use them in another environment.
 

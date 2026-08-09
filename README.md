@@ -71,6 +71,7 @@ make container-down
 - [Architecture](docs/architecture.md)
 - [Development guide](docs/development.md)
 - [Directory server development service](docs/directory-server.md)
+- [Logo design](docs/logo.md)
 - [Schema-aware interface](docs/schema-discovery.md)
 - [Local TLS certificates](docs/tls.md)
 - [Server status and administrator entry](docs/server-status.md)

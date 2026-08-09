@@ -56,6 +56,8 @@ The Structure page reads one parent location at a time with a one-level server q
 
 The current directory path appears in a prominent location card above the search controls. It uses normal interface text, supports long wrapped paths on small screens, and keeps the Parent action with the location context.
 
+All fixed interface text was reviewed with Simplified Technical English principles. Instructions now use short sentences, direct verbs, and consistent directory terms. Empty states and error messages state the result directly. Text supplied by the directory server remains unchanged. See `docs/interface-language.md`.
+
 The first accessibility review added consistent visible keyboard focus, larger row-action targets, focus-within tree outlines, mobile tree stacking, and horizontally scrollable mobile navigation. A full assistive-technology review is still required.
 
 ### TLS

@@ -1,15 +1,15 @@
 {{define "computer-form.html"}}{{template "top" .}}
 <div class="breadcrumbs"><a href="/computers">Computers</a><span>›</span><span>{{if .Editing}}Edit computer{{else}}Add computer{{end}}</span></div>
-<div class="form-heading"><p class="eyebrow">Directory device</p><h1>{{if .Editing}}Edit {{.Computer.Name}}{{else}}Add a computer{{end}}</h1><p>These fields come from the device types supported by the server.</p></div>
+<div class="form-heading"><p class="eyebrow">Directory device</p><h1>{{if .Editing}}Edit {{.Computer.Name}}{{else}}Add a computer{{end}}</h1><p>The server supplies these fields.</p></div>
 {{if .PageError}}<div class="form-error form-wide">{{.PageError}}</div>{{end}}
 <form class="form-card" method="post" action="{{if .Editing}}/computers/{{.Computer.ID}}{{else}}/computers{{end}}"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="status" value="active"><input type="hidden" name="fqdn" value="placeholder.example.test">
-<fieldset><legend>Computer information</legend><p>Names and network details for this device.</p><div class="form-grid">
+<fieldset><legend>Computer information</legend><p>Set the computer details.</p><div class="form-grid">
 <label>Computer name<input name="name" value="{{.Computer.Name}}" required spellcheck="false">{{with index .Errors "name"}}<span class="error">{{.}}</span>{{end}}</label>
 {{if .Schema.NetworkHostClass}}<label>Network address<input name="ip_address" value="{{.Computer.IPAddress}}" required spellcheck="false" placeholder="10.20.1.10"></label>{{end}}
-<label>Serial number<input name="os" value="{{.Computer.OS}}"><span class="hint">The current schema has no operating system field.</span></label>
+<label>Serial number<input name="os" value="{{.Computer.OS}}"><span class="hint">No operating system field is available.</span></label>
 <label>Owner<select name="owner"><option value="">No owner</option>{{range .Users}}<option value="{{.DN}}" {{if selected $.Computer.Owner .DN}}selected{{end}}>{{.DisplayName}}</option>{{end}}</select></label>
 <label>Location<input name="location" value="{{.Computer.Location}}"></label>
 <label class="wide">Description<textarea name="description" rows="3">{{.Computer.Description}}</textarea></label>
 </div></fieldset><div class="form-actions"><a class="button secondary" href="{{if .Editing}}/computers/{{.Computer.ID}}{{else}}/computers{{end}}">Cancel</a><button class="button primary">{{if .Editing}}Save changes{{else}}Create computer{{end}}</button></div></form>
-{{if .Editing}}<form class="danger-zone" method="post" action="/computers/{{.Computer.ID}}/delete"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><div><strong>Delete this computer</strong><p>This removes the device from the directory.</p></div><button class="button danger">Delete computer</button></form>{{end}}
+{{if .Editing}}<form class="danger-zone" method="post" action="/computers/{{.Computer.ID}}/delete"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><div><strong>Delete this computer</strong><p>This action removes the computer.</p></div><button class="button danger">Delete computer</button></form>{{end}}
 {{template "bottom" .}}{{end}}

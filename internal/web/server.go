@@ -182,7 +182,7 @@ func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	page, err := s.store.UserPage(q, st, directoryPageRequest(r))
 	data := pageData{Title: "People", Section: "users", Query: q, Status: st, Users: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
 	if err != nil {
-		data.PageError = "The people entries could not be read."
+		data.PageError = "Dappy could not read the people entries."
 	}
 	s.render(w, r, "users.html", data)
 }
@@ -294,7 +294,7 @@ func (s *Server) computers(w http.ResponseWriter, r *http.Request) {
 	page, err := s.store.ComputerPage(q, st, directoryPageRequest(r))
 	data := pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
 	if err != nil {
-		data.PageError = "The computer entries could not be read."
+		data.PageError = "Dappy could not read the computer entries."
 	}
 	s.render(w, r, "computers.html", data)
 }
@@ -393,7 +393,7 @@ func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
 	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice"), StructureParent: parentDN}
 	data.Pagination = paginationFor(r, page.NextCookie, len(page.Items), page.Total)
 	if err != nil {
-		data.PageError = "The directory structure could not be read."
+		data.PageError = "Dappy could not read the directory structure."
 	} else {
 		for _, entry := range page.Items {
 			kind := "Organization"
@@ -435,7 +435,7 @@ func (s *Server) directoryEntries(w http.ResponseWriter, r *http.Request) {
 	page, err := s.store.EntryPage(r.URL.Query().Get("q"), nil, directoryPageRequest(r))
 	data := pageData{Title: "Directory", Section: "directory", Query: r.URL.Query().Get("q"), Entries: page.Items, Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
 	if err != nil {
-		data.PageError = "The directory could not be read."
+		data.PageError = "Dappy could not read the directory."
 	}
 	s.render(w, r, "directory.html", data)
 }
@@ -693,7 +693,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	identity, err := s.authenticator.Authenticate(strings.TrimSpace(r.FormValue("username")), r.FormValue("password"))
 	if err != nil {
-		s.render(w, r, "login.html", pageData{Title: "Sign in", LoginError: "The administrator name or password is not correct."})
+		s.render(w, r, "login.html", pageData{Title: "Sign in", LoginError: "The username or password is incorrect."})
 		return
 	}
 	if _, err := s.sessions.Login(w, r, identity); err != nil {

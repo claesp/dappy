@@ -47,18 +47,26 @@ func Resolve(roots []string, device Device, policies []Policy) (EffectivePolicy,
 	order := []SettingKey{}
 	for _, item := range candidates {
 		for _, setting := range item.policy.Settings {
-			if _, exists := settings[setting.Key]; !exists {
+			existing, exists := settings[setting.Key]
+			if !exists {
 				order = append(order, setting.Key)
 			}
-			settings[setting.Key] = ResolvedSetting{
+			resolved := ResolvedSetting{
 				Key:      setting.Key,
 				Value:    setting.Value,
 				Values:   setting.ValuesList(),
+				Variants: append([]SettingVariant(nil), setting.Variants...),
 				PolicyID: item.policy.ID,
 				Policy:   item.policy.Name,
 				Scope:    item.policy.Scope,
 				ScopeDN:  item.policy.ScopeDN,
 			}
+			if exists && hasOnlyPlatformVariants(setting) {
+				resolved.Variants = mergePlatformVariants(existing, setting.Variants)
+				resolved.Value = ""
+				resolved.Values = nil
+			}
+			settings[setting.Key] = resolved
 		}
 	}
 	resolved := make([]ResolvedSetting, 0, len(order))
@@ -66,6 +74,34 @@ func Resolve(roots []string, device Device, policies []Policy) (EffectivePolicy,
 		resolved = append(resolved, settings[key])
 	}
 	return EffectivePolicy{RootDN: rootDN, DeviceID: device.ID, Settings: resolved}, nil
+}
+
+func hasOnlyPlatformVariants(setting Setting) bool {
+	if len(setting.Variants) == 0 {
+		return false
+	}
+	for _, variant := range setting.Variants {
+		if variant.Platform == "" {
+			return false
+		}
+	}
+	return true
+}
+
+func mergePlatformVariants(existing ResolvedSetting, replacements []SettingVariant) []SettingVariant {
+	variants := append([]SettingVariant(nil), existing.Variants...)
+	if len(variants) == 0 && len(existing.ValuesList()) > 0 {
+		variants = append(variants, SettingVariant{Values: existing.ValuesList()})
+	}
+	for _, replacement := range replacements {
+		index := slices.IndexFunc(variants, func(variant SettingVariant) bool { return variant.Platform == replacement.Platform })
+		if index < 0 {
+			variants = append(variants, replacement)
+		} else {
+			variants[index] = replacement
+		}
+	}
+	return variants
 }
 
 func matchingRoot(roots []string, deviceDN string) string {

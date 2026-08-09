@@ -12,7 +12,11 @@ Dappy now opens a private SQLite operational database. It stores managed roots a
 
 Dappy now has server-rendered administration pages for Device policies, managed roots, the policy catalog, certificate inventory, and audit history. Policies support immutable revisions and portable JSON import and export. The versioned catalog maps generic intentions to Apple and Android fields and can be replaced through a validated JSON import. Stable `entryUUID` links are recorded when an administrator opens a Person or Device.
 
-Administrators can add, edit, and delete catalog settings. They can also define platforms and edit the mapping from each setting to each available platform. A setting has a stable name, display name, value type, optional allowed values, and single-value or list cardinality. Policy forms accept one list item per line. Each catalog change creates a new stored catalog revision and an audit event.
+Administrators can add, edit, and delete catalog settings. They can also define platforms and edit the mapping from each setting to each available platform. A setting has a stable name, display name, value type, optional allowed values, single-value or list cardinality, and a platform value rule. Each catalog change creates a new stored catalog revision and an audit event.
+
+Each Policy page has a separate Settings table. Administrators can add, edit, and delete values without using the Policy metadata form. Every change creates an immutable Policy revision and inherits the other settings. The setting picker supports search and pagination.
+
+Settings support shared values, optional platform overrides, and values that are required for every mapped platform. Typed forms cover true-or-false values, text, whole and decimal numbers, versions, application identifiers, web addresses, dates, date-times, and durations. Lists accept one item per line. Server-side validation matches the selected type.
 
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 

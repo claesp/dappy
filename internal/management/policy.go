@@ -55,9 +55,15 @@ const (
 )
 
 type Setting struct {
-	Key    SettingKey `json:"key"`
-	Value  string     `json:"value,omitempty"`
-	Values []string   `json:"values,omitempty"`
+	Key      SettingKey       `json:"key"`
+	Value    string           `json:"value,omitempty"`
+	Values   []string         `json:"values,omitempty"`
+	Variants []SettingVariant `json:"variants,omitempty"`
+}
+
+type SettingVariant struct {
+	Platform Platform `json:"platform,omitempty"`
+	Values   []string `json:"values"`
 }
 
 func NewSetting(key SettingKey, values []string, multiple bool) Setting {
@@ -68,6 +74,14 @@ func NewSetting(key SettingKey, values []string, multiple bool) Setting {
 }
 
 func (s Setting) ValuesList() []string {
+	if len(s.Variants) > 0 {
+		for _, variant := range s.Variants {
+			if variant.Platform == "" {
+				return append([]string(nil), variant.Values...)
+			}
+		}
+		return nil
+	}
 	if s.Values != nil {
 		return append([]string(nil), s.Values...)
 	}
@@ -77,7 +91,41 @@ func (s Setting) ValuesList() []string {
 	return []string{s.Value}
 }
 
-func (s Setting) DisplayValue() string { return strings.Join(s.ValuesList(), ", ") }
+func (s Setting) ValuesFor(platform Platform) []string {
+	for _, variant := range s.Variants {
+		if variant.Platform == platform {
+			return append([]string(nil), variant.Values...)
+		}
+	}
+	return s.ValuesList()
+}
+
+func (s Setting) VariantValues(platform Platform) []string {
+	for _, variant := range s.Variants {
+		if variant.Platform == platform {
+			return append([]string(nil), variant.Values...)
+		}
+	}
+	if platform == "" && len(s.Variants) == 0 {
+		return s.ValuesList()
+	}
+	return nil
+}
+
+func (s Setting) DisplayValue() string {
+	if len(s.Variants) == 0 {
+		return strings.Join(s.ValuesList(), ", ")
+	}
+	parts := make([]string, 0, len(s.Variants))
+	for _, variant := range s.Variants {
+		label := "Shared"
+		if variant.Platform != "" {
+			label = string(variant.Platform)
+		}
+		parts = append(parts, label+": "+strings.Join(variant.Values, ", "))
+	}
+	return strings.Join(parts, "; ")
+}
 
 type Policy struct {
 	ID       string    `json:"id"`
@@ -111,11 +159,20 @@ type ResolvedSetting struct {
 	Key                     SettingKey
 	Value, PolicyID, Policy string
 	Values                  []string
+	Variants                []SettingVariant
 	Scope                   ScopeKind
 	ScopeDN                 string
 }
 
 func (s ResolvedSetting) ValuesList() []string {
+	if len(s.Variants) > 0 {
+		for _, variant := range s.Variants {
+			if variant.Platform == "" {
+				return append([]string(nil), variant.Values...)
+			}
+		}
+		return nil
+	}
 	if s.Values != nil {
 		return append([]string(nil), s.Values...)
 	}
@@ -125,7 +182,18 @@ func (s ResolvedSetting) ValuesList() []string {
 	return []string{s.Value}
 }
 
-func (s ResolvedSetting) DisplayValue() string { return strings.Join(s.ValuesList(), ", ") }
+func (s ResolvedSetting) ValuesFor(platform Platform) []string {
+	for _, variant := range s.Variants {
+		if variant.Platform == platform {
+			return append([]string(nil), variant.Values...)
+		}
+	}
+	return s.ValuesList()
+}
+
+func (s ResolvedSetting) DisplayValue() string {
+	return Setting{Key: s.Key, Value: s.Value, Values: s.Values, Variants: s.Variants}.DisplayValue()
+}
 
 type EffectivePolicy struct {
 	RootDN, DeviceID string

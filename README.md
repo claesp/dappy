@@ -32,7 +32,9 @@ The current release connects to a directory server. It reads the server schema a
 - A SQLite operational database for managed roots and policy revisions
 - A certificate manager with local storage and an external issuer boundary
 - Versioned Device policy administration with JSON import and export
-- Editable policy platforms, settings, mappings, and multi-value settings
+- Editable policy platforms, mappings, and typed settings
+- Shared values and platform-specific policy values
+- Immutable setting changes with inherited Policy revisions
 - Replaceable Apple and Android policy mappings
 - Managed-root administration and stable directory entry links
 - Certificate inventory and administrator audit history

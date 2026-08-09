@@ -13,6 +13,7 @@ import (
 
 const timeFormat = time.RFC3339Nano
 const listValuePrefix = "dappy:list:"
+const settingValuePrefix = "dappy:setting:"
 
 var timeNow = time.Now
 
@@ -102,7 +103,13 @@ func (d *Database) PutPolicyRevision(ctx context.Context, revision management.Po
 	}
 	for position, setting := range revision.Policy.Settings {
 		value := setting.Value
-		if setting.Values != nil {
+		if len(setting.Variants) > 0 {
+			document, err := json.Marshal(setting)
+			if err != nil {
+				return fmt.Errorf("encode policy setting variants: %w", err)
+			}
+			value = settingValuePrefix + string(document)
+		} else if setting.Values != nil {
 			document, err := json.Marshal(setting.Values)
 			if err != nil {
 				return fmt.Errorf("encode policy setting values: %w", err)
@@ -219,7 +226,11 @@ func (d *Database) policySettings(ctx context.Context, policyID string, revision
 		if err := rows.Scan(&setting.Key, &value); err != nil {
 			return nil, fmt.Errorf("scan policy setting: %w", err)
 		}
-		if strings.HasPrefix(value, listValuePrefix) {
+		if strings.HasPrefix(value, settingValuePrefix) {
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(value, settingValuePrefix)), &setting); err != nil {
+				return nil, fmt.Errorf("decode policy setting variants: %w", err)
+			}
+		} else if strings.HasPrefix(value, listValuePrefix) {
 			if err := json.Unmarshal([]byte(strings.TrimPrefix(value, listValuePrefix)), &setting.Values); err != nil {
 				return nil, fmt.Errorf("decode policy setting values: %w", err)
 			}

@@ -53,6 +53,25 @@ func TestResolveUsesDevicePolicyWhenDeviceHasNoOwner(t *testing.T) {
 	}
 }
 
+func TestResolvePreservesLowerValuesForOtherPlatforms(t *testing.T) {
+	device := Device{ID: "device-1", DN: "cn=device-1,ou=Devices,dc=example,dc=test", OwnerDN: "uid=alex,ou=People,dc=example,dc=test"}
+	policies := []Policy{
+		{ID: "root", Name: "Root", RootDN: "dc=example,dc=test", Scope: ScopeRoot, ScopeDN: "dc=example,dc=test", Settings: []Setting{{Key: SettingMinimumOSVersion, Variants: []SettingVariant{{Platform: PlatformApple, Values: []string{"16"}}, {Platform: PlatformAndroid, Values: []string{"12"}}}}}},
+		{ID: "person", Name: "Alex", RootDN: "dc=example,dc=test", Scope: ScopePerson, ScopeDN: device.OwnerDN, Settings: []Setting{{Key: SettingMinimumOSVersion, Variants: []SettingVariant{{Platform: PlatformApple, Values: []string{"17"}}}}}},
+	}
+	effective, err := Resolve([]string{"dc=example,dc=test"}, device, policies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting := effective.Settings[0]
+	if got := setting.ValuesFor(PlatformApple); len(got) != 1 || got[0] != "17" {
+		t.Fatalf("Apple values = %q, want 17", got)
+	}
+	if got := setting.ValuesFor(PlatformAndroid); len(got) != 1 || got[0] != "12" {
+		t.Fatalf("Android values = %q, want 12", got)
+	}
+}
+
 func TestResolveSelectsTheMostSpecificManagedRoot(t *testing.T) {
 	device := Device{ID: "device-1", DN: "cn=device-1,ou=Sweden,dc=example,dc=test"}
 	policies := []Policy{

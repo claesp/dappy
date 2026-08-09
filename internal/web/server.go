@@ -85,7 +85,10 @@ type pageData struct {
 	CatalogJSON, ImportJSON              string
 	PlatformDefinition                   management.PlatformDefinition
 	SettingDefinition                    management.SettingDefinition
+	AvailableSettings                    []management.SettingDefinition
+	PolicyValueFields                    []policyValueField
 	ValueTypes                           []management.ValueType
+	ValueModes                           []management.ValueMode
 	AuditEvents                          []audit.Event
 	DirectoryLinks                       []management.DirectoryLink
 	Certificates                         []certificateView
@@ -114,7 +117,12 @@ type certificateView struct {
 	Revoked                                bool
 }
 type policySettingView struct {
-	Key, Label, Value string
+	Key, Label, Value, EditURL, DeleteURL string
+}
+type policyValueField struct {
+	Name, Label, Value, Help, InputType string
+	Options                             []string
+	Multiple, Required                  bool
 }
 
 type Option func(*Server)
@@ -141,24 +149,7 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 			return "Unknown"
 		}
 		return t.Local().Format("2 Jan 2006 15:04:05 MST")
-	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath, "settingValue": func(settings []management.Setting, key management.SettingKey) string {
-		for _, setting := range settings {
-			if setting.Key == key {
-				values := setting.ValuesList()
-				if len(values) > 0 {
-					return values[0]
-				}
-			}
-		}
-		return ""
-	}, "settingValuesText": func(settings []management.Setting, key management.SettingKey) string {
-		for _, setting := range settings {
-			if setting.Key == key {
-				return strings.Join(setting.ValuesList(), "\n")
-			}
-		}
-		return ""
-	}, "valueMapText": func(values map[string]string) string {
+	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath, "valueMapText": func(values map[string]string) string {
 		keys := make([]string, 0, len(values))
 		for key := range values {
 			keys = append(keys, key)
@@ -239,6 +230,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /policies/{id}/edit", s.policyEdit)
 	s.mux.HandleFunc("POST /policies/{id}", s.policyUpdate)
 	s.mux.HandleFunc("GET /policies/{id}/export", s.policyExport)
+	s.mux.HandleFunc("GET /policies/{id}/settings/new", s.policyValueNew)
+	s.mux.HandleFunc("POST /policies/{id}/settings", s.policyValueCreate)
+	s.mux.HandleFunc("GET /policies/{id}/settings/{key}/edit", s.policyValueEdit)
+	s.mux.HandleFunc("POST /policies/{id}/settings/{key}", s.policyValueUpdate)
+	s.mux.HandleFunc("POST /policies/{id}/settings/{key}/delete", s.policyValueDelete)
 	s.mux.HandleFunc("GET /policy-catalog", s.policyCatalog)
 	s.mux.HandleFunc("POST /policy-catalog", s.policyCatalogImport)
 	s.mux.HandleFunc("GET /policy-catalog/platforms/new", s.policyPlatformNew)
@@ -562,7 +558,7 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 	data := pageData{Title: revisions[0].Policy.Name, Section: "policies", PolicyRevision: revisions[0], PolicyRevisions: revisions, Flash: r.URL.Query().Get("notice")}
 	effective := management.EffectivePolicy{RootDN: revisions[0].Policy.RootDN, Settings: make([]management.ResolvedSetting, 0, len(revisions[0].Policy.Settings))}
 	for _, setting := range revisions[0].Policy.Settings {
-		effective.Settings = append(effective.Settings, management.ResolvedSetting{Key: setting.Key, Value: setting.Value, Values: setting.ValuesList(), Policy: revisions[0].Policy.Name, Scope: revisions[0].Policy.Scope, ScopeDN: revisions[0].Policy.ScopeDN})
+		effective.Settings = append(effective.Settings, management.ResolvedSetting{Key: setting.Key, Value: setting.Value, Values: setting.ValuesList(), Variants: setting.Variants, Policy: revisions[0].Policy.Name, Scope: revisions[0].Policy.Scope, ScopeDN: revisions[0].Policy.ScopeDN})
 	}
 	catalog, catalogErr := s.operationalStore.Catalog(r.Context())
 	if catalogErr == nil {
@@ -571,16 +567,46 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 			if definition, exists := catalog.Definition(setting.Key); exists {
 				label = definition.Label
 			}
-			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: label, Value: setting.DisplayValue()})
+			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))
+			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: label, Value: policySettingDisplayValue(setting, catalog), EditURL: baseURL + "/edit", DeleteURL: baseURL + "/delete"})
 		}
 		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
 		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
 	} else {
 		for _, setting := range revisions[0].Policy.Settings {
-			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: string(setting.Key), Value: setting.DisplayValue()})
+			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))
+			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: string(setting.Key), Value: setting.DisplayValue(), EditURL: baseURL + "/edit", DeleteURL: baseURL + "/delete"})
 		}
 	}
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	const settingsPageSize = 50
+	settingsTotal := len(data.PolicySettings)
+	start := min((page-1)*settingsPageSize, settingsTotal)
+	end := min(start+settingsPageSize, settingsTotal)
+	data.PolicySettings = data.PolicySettings[start:end]
+	data.Pagination = offsetPagination(r, page, settingsPageSize, settingsTotal)
 	s.render(w, r, "policy-detail.html", data)
+}
+
+func policySettingDisplayValue(setting management.Setting, catalog management.Catalog) string {
+	if len(setting.Variants) == 0 {
+		return setting.DisplayValue()
+	}
+	parts := make([]string, 0, len(setting.Variants))
+	for _, variant := range setting.Variants {
+		label := "Shared"
+		if variant.Platform != "" {
+			label = string(variant.Platform)
+			if platform, exists := catalog.Platform(variant.Platform); exists {
+				label = platform.DisplayName
+			}
+		}
+		parts = append(parts, label+": "+strings.Join(variant.Values, ", "))
+	}
+	return strings.Join(parts, "; ")
 }
 
 func (s *Server) policyEdit(w http.ResponseWriter, r *http.Request) {
@@ -600,6 +626,7 @@ func (s *Server) policyUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	revision, validation := s.policyInput(r)
 	revision.Policy.ID = existing[0].Policy.ID
+	revision.Policy.Settings = existing[0].Policy.Settings
 	revision.Revision = existing[0].Revision + 1
 	revision.CreatedBy = auditActor(r)
 	if len(validation) > 0 {
@@ -646,36 +673,6 @@ func (s *Server) policyInput(r *http.Request) (management.PolicyRevision, map[st
 	} else if policy.ScopeDN == "" {
 		validation["scope_dn"] = "Enter a directory location."
 	}
-	catalog, _ := s.operationalStore.Catalog(r.Context())
-	for _, definition := range catalog.Settings {
-		input := strings.TrimSpace(r.FormValue("setting." + string(definition.Key)))
-		values := []string{}
-		if definition.Multiple {
-			for _, value := range strings.FieldsFunc(input, func(character rune) bool { return character == '\n' || character == '\r' }) {
-				if value = strings.TrimSpace(value); value != "" {
-					values = append(values, value)
-				}
-			}
-		} else if input != "" {
-			values = append(values, input)
-		}
-		if len(values) == 0 {
-			continue
-		}
-		for _, value := range values {
-			if err := validatePolicyValue(definition, value); err != nil {
-				validation["setting."+string(definition.Key)] = err.Error()
-				break
-			}
-		}
-		if validation["setting."+string(definition.Key)] != "" {
-			continue
-		}
-		revision.Policy.Settings = append(revision.Policy.Settings, management.NewSetting(definition.Key, values, definition.Multiple))
-	}
-	if len(revision.Policy.Settings) == 0 {
-		validation["settings"] = "Set at least one policy value."
-	}
 	return revision, validation
 }
 
@@ -692,7 +689,312 @@ func validatePolicyValue(definition management.SettingDefinition, value string) 
 		if _, err := strconv.ParseInt(value, 10, 64); err != nil {
 			return errors.New("Enter a whole number.")
 		}
+	case management.ValueDecimal:
+		if _, err := strconv.ParseFloat(value, 64); err != nil {
+			return errors.New("Enter a number.")
+		}
+	case management.ValueURL:
+		parsed, err := url.ParseRequestURI(value)
+		if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.Host == "" {
+			return errors.New("Enter a complete URL, including its scheme.")
+		}
+	case management.ValueDate:
+		if _, err := time.Parse("2006-01-02", value); err != nil {
+			return errors.New("Enter a date as YYYY-MM-DD.")
+		}
+	case management.ValueDateTime:
+		if _, err := time.Parse(time.RFC3339, value); err != nil {
+			return errors.New("Enter a date and time in RFC 3339 format.")
+		}
+	case management.ValueDuration:
+		if _, err := time.ParseDuration(value); err != nil {
+			return errors.New("Enter a duration such as 30m or 8h.")
+		}
+	case management.ValueVersion:
+		if !validVersion(value) {
+			return errors.New("Use letters, numbers, dots, dashes, or underscores.")
+		}
+	case management.ValueAppID:
+		if strings.ContainsAny(value, " \t\r\n") {
+			return errors.New("An application identifier cannot contain spaces.")
+		}
 	}
+	return nil
+}
+
+func validVersion(value string) bool {
+	if value == "" || len(value) > 100 {
+		return false
+	}
+	for _, character := range value {
+		if (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9') || character == '.' || character == '-' || character == '_' || character == '+' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) policyValueNew(w http.ResponseWriter, r *http.Request) {
+	revision, catalog, ok := s.policyAndCatalog(w, r)
+	if !ok {
+		return
+	}
+	key := management.SettingKey(r.URL.Query().Get("setting"))
+	if key == "" {
+		query := strings.TrimSpace(r.URL.Query().Get("q"))
+		existing := map[management.SettingKey]bool{}
+		for _, setting := range revision.Policy.Settings {
+			existing[setting.Key] = true
+		}
+		available := make([]management.SettingDefinition, 0, len(catalog.Settings))
+		for _, definition := range catalog.Settings {
+			if !existing[definition.Key] && (query == "" || strings.Contains(strings.ToLower(definition.Label+" "+string(definition.Key)), strings.ToLower(query))) {
+				available = append(available, definition)
+			}
+		}
+		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+		if page < 1 {
+			page = 1
+		}
+		const pageSize = 50
+		start := min((page-1)*pageSize, len(available))
+		end := min(start+pageSize, len(available))
+		s.render(w, r, "policy-setting-picker.html", pageData{Title: "Add policy setting", Section: "policies", Query: query, PolicyRevision: revision, AvailableSettings: available[start:end], Pagination: offsetPagination(r, page, pageSize, len(available))})
+		return
+	}
+	definition, exists := catalog.Definition(key)
+	if !exists || slices.ContainsFunc(revision.Policy.Settings, func(setting management.Setting) bool { return setting.Key == key }) {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPolicyValueForm(w, r, revision, catalog, definition, management.Setting{Key: key}, false, nil, "")
+}
+
+func (s *Server) policyValueCreate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	revision, catalog, ok := s.policyAndCatalog(w, r)
+	if !ok {
+		return
+	}
+	key := management.SettingKey(r.FormValue("setting_key"))
+	definition, exists := catalog.Definition(key)
+	if !exists || slices.ContainsFunc(revision.Policy.Settings, func(setting management.Setting) bool { return setting.Key == key }) {
+		http.NotFound(w, r)
+		return
+	}
+	setting, validation := policyValueInput(r, definition, catalog)
+	if len(validation) > 0 {
+		s.renderPolicyValueForm(w, r, revision, catalog, definition, setting, false, validation, "")
+		return
+	}
+	revision.Policy.Settings = append(revision.Policy.Settings, setting)
+	if err := s.storePolicyValueRevision(r, &revision, "add", setting.Key); err != nil {
+		s.renderPolicyValueForm(w, r, revision, catalog, definition, setting, false, nil, "Dappy could not store the setting revision.")
+		return
+	}
+	redirect(w, r, "/policies/"+revision.Policy.ID, "Setting added in a new revision.")
+}
+
+func (s *Server) policyValueEdit(w http.ResponseWriter, r *http.Request) {
+	revision, catalog, ok := s.policyAndCatalog(w, r)
+	if !ok {
+		return
+	}
+	key := management.SettingKey(r.PathValue("key"))
+	index := slices.IndexFunc(revision.Policy.Settings, func(setting management.Setting) bool { return setting.Key == key })
+	definition, exists := catalog.Definition(key)
+	if index < 0 || !exists {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPolicyValueForm(w, r, revision, catalog, definition, revision.Policy.Settings[index], true, nil, "")
+}
+
+func (s *Server) policyValueUpdate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	revision, catalog, ok := s.policyAndCatalog(w, r)
+	if !ok {
+		return
+	}
+	key := management.SettingKey(r.PathValue("key"))
+	index := slices.IndexFunc(revision.Policy.Settings, func(setting management.Setting) bool { return setting.Key == key })
+	definition, exists := catalog.Definition(key)
+	if index < 0 || !exists {
+		http.NotFound(w, r)
+		return
+	}
+	setting, validation := policyValueInput(r, definition, catalog)
+	if len(validation) > 0 {
+		s.renderPolicyValueForm(w, r, revision, catalog, definition, setting, true, validation, "")
+		return
+	}
+	revision.Policy.Settings[index] = setting
+	if err := s.storePolicyValueRevision(r, &revision, "edit", setting.Key); err != nil {
+		s.renderPolicyValueForm(w, r, revision, catalog, definition, setting, true, nil, "Dappy could not store the setting revision.")
+		return
+	}
+	redirect(w, r, "/policies/"+revision.Policy.ID, "Setting updated in a new revision.")
+}
+
+func (s *Server) policyValueDelete(w http.ResponseWriter, r *http.Request) {
+	revision, _, ok := s.policyAndCatalog(w, r)
+	if !ok {
+		return
+	}
+	key := management.SettingKey(r.PathValue("key"))
+	before := len(revision.Policy.Settings)
+	revision.Policy.Settings = slices.DeleteFunc(revision.Policy.Settings, func(setting management.Setting) bool { return setting.Key == key })
+	if len(revision.Policy.Settings) == before {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.storePolicyValueRevision(r, &revision, "delete", key); err != nil {
+		redirect(w, r, "/policies/"+revision.Policy.ID, "Dappy could not delete the setting.")
+		return
+	}
+	redirect(w, r, "/policies/"+revision.Policy.ID, "Setting deleted in a new revision.")
+}
+
+func (s *Server) policyAndCatalog(w http.ResponseWriter, r *http.Request) (management.PolicyRevision, management.Catalog, bool) {
+	revisions, err := s.operationalStore.PolicyRevisions(r.Context(), r.PathValue("id"))
+	if err != nil || len(revisions) == 0 {
+		http.NotFound(w, r)
+		return management.PolicyRevision{}, management.Catalog{}, false
+	}
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return management.PolicyRevision{}, management.Catalog{}, false
+	}
+	return revisions[0], catalog, true
+}
+
+func (s *Server) renderPolicyValueForm(w http.ResponseWriter, r *http.Request, revision management.PolicyRevision, catalog management.Catalog, definition management.SettingDefinition, setting management.Setting, editing bool, validation map[string]string, pageError string) {
+	s.render(w, r, "policy-value-form.html", pageData{Title: definition.Label, Section: "policies", PolicyRevision: revision, SettingDefinition: definition, PolicyValueFields: policyValueFields(definition, catalog, setting), Editing: editing, Errors: validation, PageError: pageError})
+}
+
+func policyValueFields(definition management.SettingDefinition, catalog management.Catalog, setting management.Setting) []policyValueField {
+	fields := []policyValueField{}
+	if definition.ValueMode == "" || definition.ValueMode == management.ValueShared || definition.ValueMode == management.ValuePlatformOverridable {
+		fields = append(fields, newPolicyValueField(definition, "value.shared", "Shared value", setting.VariantValues(""), definition.ValueMode != management.ValuePlatformOverridable))
+	}
+	if definition.ValueMode == management.ValuePlatformOverridable || definition.ValueMode == management.ValuePlatformRequired {
+		legacyValues := []string(nil)
+		if definition.ValueMode == management.ValuePlatformRequired && len(setting.Variants) == 0 {
+			legacyValues = setting.ValuesList()
+		}
+		seen := map[management.Platform]bool{}
+		for _, mapping := range definition.Mappings {
+			if seen[mapping.Platform] {
+				continue
+			}
+			seen[mapping.Platform] = true
+			label := string(mapping.Platform)
+			if platform, exists := catalog.Platform(mapping.Platform); exists {
+				label = platform.DisplayName
+			}
+			values := setting.VariantValues(mapping.Platform)
+			if len(values) == 0 && len(legacyValues) > 0 {
+				values = legacyValues
+			}
+			fields = append(fields, newPolicyValueField(definition, "value.platform."+string(mapping.Platform), label+" value", values, definition.ValueMode == management.ValuePlatformRequired))
+		}
+	}
+	return fields
+}
+
+func newPolicyValueField(definition management.SettingDefinition, name, label string, values []string, required bool) policyValueField {
+	field := policyValueField{Name: name, Label: label, Multiple: definition.Multiple, Required: required, Options: append([]string(nil), definition.AllowedValues...), InputType: "text", Help: valueTypeHelp(definition.ValueType)}
+	if definition.Multiple {
+		field.Value = strings.Join(values, "\n")
+	} else if len(values) > 0 {
+		field.Value = values[0]
+	}
+	if len(field.Options) == 0 && definition.ValueType == management.ValueBoolean {
+		field.Options = []string{"true", "false"}
+	}
+	if len(field.Options) == 0 {
+		switch definition.ValueType {
+		case management.ValueInteger:
+			field.InputType = "number"
+		case management.ValueDecimal:
+			field.InputType = "number"
+		case management.ValueURL:
+			field.InputType = "url"
+		case management.ValueDate:
+			field.InputType = "date"
+		}
+	}
+	return field
+}
+
+func valueTypeHelp(valueType management.ValueType) string {
+	switch valueType {
+	case management.ValueBoolean:
+		return "Select true or false."
+	case management.ValueInteger:
+		return "Enter a whole number."
+	case management.ValueDecimal:
+		return "Enter a number. Decimals are permitted."
+	case management.ValueVersion:
+		return "Enter a version such as 17, 17.4, or 12.1.2."
+	case management.ValueAppID:
+		return "Enter an application identifier without spaces."
+	case management.ValueURL:
+		return "Enter a complete URL, including https://."
+	case management.ValueDate:
+		return "Enter a date as YYYY-MM-DD."
+	case management.ValueDateTime:
+		return "Enter an RFC 3339 date and time, such as 2026-08-09T17:00:00Z."
+	case management.ValueDuration:
+		return "Enter a duration such as 30m, 8h, or 168h."
+	default:
+		return "Enter the setting value."
+	}
+}
+
+func policyValueInput(r *http.Request, definition management.SettingDefinition, catalog management.Catalog) (management.Setting, map[string]string) {
+	setting := management.Setting{Key: definition.Key}
+	validation := map[string]string{}
+	fields := policyValueFields(definition, catalog, setting)
+	for _, field := range fields {
+		values := splitLines(r.FormValue(field.Name))
+		if !definition.Multiple && len(values) > 1 {
+			values = values[:1]
+		}
+		if len(values) == 0 {
+			if field.Required {
+				validation[field.Name] = "Enter a value."
+			}
+			continue
+		}
+		for _, value := range values {
+			if err := validatePolicyValue(definition, value); err != nil {
+				validation[field.Name] = err.Error()
+				break
+			}
+		}
+		platform := management.Platform(strings.TrimPrefix(field.Name, "value.platform."))
+		if field.Name == "value.shared" {
+			platform = ""
+		}
+		setting.Variants = append(setting.Variants, management.SettingVariant{Platform: platform, Values: values})
+	}
+	if len(setting.Variants) == 0 {
+		validation["values"] = "Enter at least one value."
+	}
+	return setting, validation
+}
+
+func (s *Server) storePolicyValueRevision(r *http.Request, revision *management.PolicyRevision, action string, key management.SettingKey) error {
+	revision.Revision++
+	revision.CreatedAt = time.Time{}
+	revision.CreatedBy = auditActor(r)
+	if err := s.operationalStore.PutPolicyRevision(r.Context(), *revision); err != nil {
+		return err
+	}
+	s.recordAudit(r, action, "policy setting", string(key), revision.Policy.Name, "success", fmt.Sprintf("policy revision %d", revision.Revision))
 	return nil
 }
 
@@ -881,7 +1183,7 @@ func (s *Server) policySettingNew(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
 		return
 	}
-	s.renderPolicySettingForm(w, r, catalog, management.SettingDefinition{ValueType: management.ValueString}, false, nil, "")
+	s.renderPolicySettingForm(w, r, catalog, management.SettingDefinition{ValueType: management.ValueString, ValueMode: management.ValueShared}, false, nil, "")
 }
 
 func (s *Server) policySettingCreate(w http.ResponseWriter, r *http.Request) {
@@ -969,7 +1271,7 @@ func (s *Server) policySettingDelete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderPolicySettingForm(w http.ResponseWriter, r *http.Request, catalog management.Catalog, setting management.SettingDefinition, editing bool, validation map[string]string, pageError string) {
-	s.render(w, r, "policy-setting-form.html", pageData{Title: "Policy setting", Section: "policies", Catalog: catalog, SettingDefinition: setting, ValueTypes: management.ValueTypes(), Editing: editing, Errors: validation, PageError: pageError})
+	s.render(w, r, "policy-setting-form.html", pageData{Title: "Policy setting", Section: "policies", Catalog: catalog, SettingDefinition: setting, ValueTypes: management.ValueTypes(), ValueModes: management.ValueModes(), Editing: editing, Errors: validation, PageError: pageError})
 }
 
 func policySettingInput(r *http.Request, catalog management.Catalog, existingKey management.SettingKey) (management.SettingDefinition, map[string]string) {
@@ -982,6 +1284,7 @@ func policySettingInput(r *http.Request, catalog management.Catalog, existingKey
 		Label:       strings.TrimSpace(r.FormValue("display_name")),
 		Description: strings.TrimSpace(r.FormValue("description")),
 		ValueType:   management.ValueType(r.FormValue("value_type")),
+		ValueMode:   management.ValueMode(r.FormValue("value_mode")),
 		Multiple:    r.FormValue("multiple") == "true",
 	}
 	validation := map[string]string{}
@@ -993,6 +1296,9 @@ func policySettingInput(r *http.Request, catalog management.Catalog, existingKey
 	}
 	if !slices.Contains(management.ValueTypes(), setting.ValueType) {
 		validation["value_type"] = "Select a valid value type."
+	}
+	if !slices.Contains(management.ValueModes(), setting.ValueMode) {
+		validation["value_mode"] = "Select a valid value mode."
 	}
 	setting.AllowedValues = splitLines(r.FormValue("allowed_values"))
 	if hasDuplicate(setting.AllowedValues) {

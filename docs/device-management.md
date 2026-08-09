@@ -16,7 +16,9 @@ The initial baseline policy is stored in the operational database. The platform 
 
 Dappy now provides policy create, revision, assignment, import, and export pages. A versioned policy catalog maps generic intentions to platform fields. See [Policy catalog and exchange format](policy-catalog.md).
 
-Policy settings can contain one value or an ordered list. The policy catalog defines the value type and cardinality. Administrators enter one list item per line. Each platform adapter receives every item in the effective list.
+Policy settings can contain one value or an ordered list. The policy catalog defines the value type, cardinality, and platform value rule. Administrators manage settings in a separate table on each Policy page. Each add, edit, or delete action creates an immutable revision that inherits the other settings.
+
+A value can be shared, optionally replaced for one platform, or required for every mapped platform. For example, one minimum-version setting can use `17` for Apple and `12` for Android. Each platform adapter receives the value selected for that platform.
 
 The Device model is not limited to one form. Future Device metadata can identify tablets, laptops, desktops, servers, and other types. The same policy resolver can support Microsoft, Apple, and Linux computer management adapters after their capability catalogs exist.
 
@@ -39,7 +41,7 @@ Dappy applies policies in this order:
 5. Person who owns the Device.
 6. Temporary exception.
 
-A later value replaces an earlier value with the same setting name. A Person policy therefore has higher priority than a Device policy. Settings that are not present in the Person policy still come from the Device, group, container, or managed root. A Device without an owner does not match a Person policy. The interface shows the final source.
+A later value replaces an earlier value with the same setting name. A platform-only value replaces that platform and keeps inherited values for other platforms. A shared value replaces the complete lower-priority setting. A Person policy therefore has higher priority than a Device policy. Settings that are not present in the Person policy still come from the Device, group, container, or managed root. A Device without an owner does not match a Person policy. The interface shows the final source.
 
 This order makes policy follow a Person when that Person changes Devices. The directory `owner` attribute links each Device to its Person entry.
 

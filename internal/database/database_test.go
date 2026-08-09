@@ -78,6 +78,36 @@ func TestSQLiteStoresListPolicyValues(t *testing.T) {
 	}
 }
 
+func TestSQLiteStoresPlatformPolicyValues(t *testing.T) {
+	db, err := OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	setting := management.Setting{Key: management.SettingMinimumOSVersion, Variants: []management.SettingVariant{
+		{Platform: management.PlatformApple, Values: []string{"17"}},
+		{Platform: management.PlatformAndroid, Values: []string{"12"}},
+	}}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{
+		Policy:   management.Policy{ID: "versions", Name: "Versions", RootDN: root.BaseDN, Scope: management.ScopeRoot, ScopeDN: root.BaseDN, Settings: []management.Setting{setting}},
+		Revision: 1, RootID: root.ID, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	revisions, err := db.PolicyRevisions(t.Context(), "versions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := revisions[0].Policy.Settings[0]
+	if got.ValuesFor(management.PlatformApple)[0] != "17" || got.ValuesFor(management.PlatformAndroid)[0] != "12" {
+		t.Fatalf("stored setting = %#v", got)
+	}
+}
+
 func TestSQLiteOperationalRepositories(t *testing.T) {
 	db, err := OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
 	if err != nil {

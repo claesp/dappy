@@ -220,6 +220,7 @@ func TestPolicyCatalogPlatformAndSettingCRUD(t *testing.T) {
 		"key":                        {"required_packages"},
 		"display_name":               {"Required packages"},
 		"value_type":                 {"application-id"},
+		"value_mode":                 {"platform-overridable"},
 		"multiple":                   {"true"},
 		"mapping.example.target":     {"packages[].identifier"},
 		"mapping.example.minimum_os": {"5.0"},
@@ -239,6 +240,7 @@ func TestPolicyCatalogPlatformAndSettingCRUD(t *testing.T) {
 	postForm(t, s, "/policy-catalog/settings/required_packages", url.Values{
 		"display_name":               {"Required software packages"},
 		"value_type":                 {"application-id"},
+		"value_mode":                 {"platform-overridable"},
 		"multiple":                   {"true"},
 		"mapping.example.target":     {"packages[].identifier"},
 		"mapping.example.minimum_os": {"5.0"},
@@ -281,19 +283,134 @@ func TestPolicyCreateStoresMultipleSettingValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	postForm(t, s, "/policies", url.Values{
-		"name":                 {"Required applications"},
-		"root_id":              {root.ID},
-		"scope":                {"root"},
-		"enabled":              {"true"},
-		"setting.required_app": {"org.example.auth\norg.example.vpn"},
+		"name":    {"Required applications"},
+		"root_id": {root.ID},
+		"scope":   {"root"},
+		"enabled": {"true"},
 	})
 	policies, err := db.Policies(t.Context(), root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	postForm(t, s, "/policies/"+policies[0].Policy.ID+"/settings", url.Values{
+		"setting_key":  {"required_app"},
+		"value.shared": {"org.example.auth\norg.example.vpn"},
+	})
+	policies, err = db.Policies(t.Context(), root.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	values := policies[0].Policy.Settings[0].ValuesList()
 	if len(values) != 2 || values[0] != "org.example.auth" || values[1] != "org.example.vpn" {
 		t.Fatalf("stored values = %q", values)
+	}
+}
+
+func TestPolicySettingCRUDCreatesInheritedRevisions(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{Policy: management.Policy{ID: "versions", Name: "Versions", RootDN: root.BaseDN, Scope: management.ScopeRoot, ScopeDN: root.BaseDN}, Revision: 1, RootID: root.ID, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		path string
+		want []string
+	}{
+		{path: "/policies/versions/settings/new", want: []string{"Available settings", "Minimum operating system version"}},
+		{path: "/policies/versions/settings/new?setting=minimum_os_version", want: []string{`name="value.platform.apple"`, `name="value.platform.android"`, "Enter a version"}},
+		{path: "/policies/versions/settings/new?setting=block_screenshots", want: []string{`name="value.shared"`, `<option value="true"`, `<option value="false"`}},
+	} {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, test.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d; body = %s", test.path, rec.Code, rec.Body.String())
+		}
+		for _, expected := range test.want {
+			if !strings.Contains(rec.Body.String(), expected) {
+				t.Fatalf("GET %s does not contain %q; body = %s", test.path, expected, rec.Body.String())
+			}
+		}
+	}
+
+	postForm(t, s, "/policies/versions/settings", url.Values{
+		"setting_key":            {"minimum_os_version"},
+		"value.platform.apple":   {"17"},
+		"value.platform.android": {"12"},
+	})
+	revisions, err := db.PolicyRevisions(t.Context(), "versions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revisions[0].Revision != 2 || revisions[0].Policy.Settings[0].ValuesFor(management.PlatformApple)[0] != "17" || revisions[0].Policy.Settings[0].ValuesFor(management.PlatformAndroid)[0] != "12" {
+		t.Fatalf("revision after add = %#v", revisions[0])
+	}
+
+	postForm(t, s, "/policies/versions/settings/minimum_os_version", url.Values{
+		"value.platform.apple":   {"18"},
+		"value.platform.android": {"13"},
+	})
+	revisions, err = db.PolicyRevisions(t.Context(), "versions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revisions[0].Revision != 3 || len(revisions) != 3 || revisions[0].Policy.Settings[0].ValuesFor(management.PlatformApple)[0] != "18" {
+		t.Fatalf("revision after edit = %#v", revisions)
+	}
+
+	postForm(t, s, "/policies/versions/settings/minimum_os_version/delete", nil)
+	revisions, err = db.PolicyRevisions(t.Context(), "versions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revisions[0].Revision != 4 || len(revisions[0].Policy.Settings) != 0 {
+		t.Fatalf("revision after delete = %#v", revisions[0])
+	}
+}
+
+func TestValidatePolicyValueTypes(t *testing.T) {
+	tests := []struct {
+		name      string
+		valueType management.ValueType
+		value     string
+		valid     bool
+	}{
+		{name: "boolean", valueType: management.ValueBoolean, value: "true", valid: true},
+		{name: "invalid boolean", valueType: management.ValueBoolean, value: "yes"},
+		{name: "integer", valueType: management.ValueInteger, value: "17", valid: true},
+		{name: "invalid integer", valueType: management.ValueInteger, value: "17.2"},
+		{name: "decimal", valueType: management.ValueDecimal, value: "17.2", valid: true},
+		{name: "version", valueType: management.ValueVersion, value: "17.4-beta", valid: true},
+		{name: "invalid version", valueType: management.ValueVersion, value: "17 / beta"},
+		{name: "application identifier", valueType: management.ValueAppID, value: "org.example.app", valid: true},
+		{name: "invalid application identifier", valueType: management.ValueAppID, value: "org.example app"},
+		{name: "URL", valueType: management.ValueURL, value: "https://example.test/path", valid: true},
+		{name: "invalid URL", valueType: management.ValueURL, value: "example.test"},
+		{name: "date", valueType: management.ValueDate, value: "2026-08-09", valid: true},
+		{name: "invalid date", valueType: management.ValueDate, value: "09/08/2026"},
+		{name: "date-time", valueType: management.ValueDateTime, value: "2026-08-09T17:00:00Z", valid: true},
+		{name: "invalid date-time", valueType: management.ValueDateTime, value: "2026-08-09 17:00"},
+		{name: "duration", valueType: management.ValueDuration, value: "8h30m", valid: true},
+		{name: "invalid duration", valueType: management.ValueDuration, value: "eight hours"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			err := validatePolicyValue(management.SettingDefinition{ValueType: test.valueType}, test.value)
+			if (err == nil) != test.valid {
+				t.Fatalf("validatePolicyValue(%q) error = %v, valid = %t", test.value, err, test.valid)
+			}
+		})
 	}
 }
 

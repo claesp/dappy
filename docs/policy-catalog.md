@@ -16,6 +16,7 @@ The catalog is a versioned JSON document. It contains:
 - Stable Dappy setting keys.
 - Human-readable labels and descriptions.
 - Value types and allowed values.
+- Shared or platform-specific value rules.
 - Single-value or list cardinality.
 - Defined platforms and their display names.
 - Platform targets and value mappings.
@@ -43,15 +44,32 @@ Each change creates a new catalog revision. Dappy records the administrator acti
 
 A setting has one value type:
 
-- Boolean.
-- String.
-- Integer.
+- True or false.
+- Text.
+- Whole number.
+- Decimal number.
 - Version.
 - Application identifier.
+- Web address.
+- Date.
+- Date and time.
+- Duration.
+
+Dappy shows a control that matches the value type. For example, a true-or-false setting uses a selection control. Dates use a date field. Numbers, web addresses, versions, application identifiers, date-times, and durations have server-side validation. Duration values use Go duration syntax, such as `30m` or `24h`.
 
 Cardinality is separate from the value type. Select **Allow multiple values** to make a list of any value type. Policy forms then accept one item per line. The JSON policy format stores list items as an ordered array. Platform translation emits one mapped target for each item.
 
 Allowed values are optional. When they exist, every policy value must match one of them. A value mapping can convert each shared value to the value required by one platform.
+
+A setting also has one value rule:
+
+- **Shared value** uses the same source value on every mapped platform.
+- **Shared value with platform overrides** uses a shared fallback and permits a different value for a platform.
+- **Value required for each platform** requires a value for every mapped platform.
+
+For example, **Minimum operating system version** remains one logical setting. Its Apple value can be `17`, while its Android value can be `12`. The catalog mapping selects the target field. The policy revision stores the source value for each platform. This separation permits catalog mappings to change without changing the administrator's policy values.
+
+Use the Settings table on a Policy page to add, edit, or delete a value. Each change creates a new immutable Policy revision. A new revision inherits all settings from the previous revision before it applies the requested change. The setting picker has search and pagination for large catalogs.
 
 Dappy does not fetch and apply a catalog automatically. An unexpected upstream change could alter policy meaning. A future update service should:
 
@@ -81,5 +99,6 @@ A policy export is a JSON document with:
 - Policy identifier, name, root, and assignment.
 - Policy revision and state.
 - Ordered setting keys and values.
+- Shared and platform-specific value variants.
 
 Imports receive a new local policy identifier. The managed root must already exist in the target Dappy installation. Private keys, credentials, device reports, and audit records are never part of a policy export.

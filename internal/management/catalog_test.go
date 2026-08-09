@@ -33,6 +33,32 @@ func TestCatalogTranslatesEachValueInAList(t *testing.T) {
 	}
 }
 
+func TestCatalogTranslatesTheSelectedPlatformValue(t *testing.T) {
+	catalog := BuiltInCatalog()
+	effective := EffectivePolicy{Settings: []ResolvedSetting{{
+		Key: SettingMinimumOSVersion,
+		Variants: []SettingVariant{
+			{Platform: PlatformApple, Values: []string{"17"}},
+			{Platform: PlatformAndroid, Values: []string{"12"}},
+		},
+	}}}
+	apple := catalog.Translate(effective, PlatformApple)
+	android := catalog.Translate(effective, PlatformAndroid)
+	if len(apple.Items) != 1 || apple.Items[0].Value != "17" || len(android.Items) != 1 || android.Items[0].Value != "12" {
+		t.Fatalf("Apple = %#v; Android = %#v", apple, android)
+	}
+}
+
+func TestCatalogRequiresMappingForPlatformRequiredSetting(t *testing.T) {
+	catalog := BuiltInCatalog()
+	catalog.Settings = append(catalog.Settings, SettingDefinition{
+		Key: "minimum_example_version", Label: "Minimum example version", ValueType: ValueVersion, ValueMode: ValuePlatformRequired,
+	})
+	if err := catalog.Validate(); err == nil {
+		t.Fatal("Validate() accepted a platform-required setting without a mapping")
+	}
+}
+
 func TestCatalogRejectsMappingForUndefinedPlatform(t *testing.T) {
 	catalog := BuiltInCatalog()
 	catalog.Settings = append(catalog.Settings, SettingDefinition{

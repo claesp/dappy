@@ -31,6 +31,7 @@ The database starts with these records:
 - Managed directory roots.
 - Immutable policy revisions.
 - Ordered settings for each policy revision.
+- Shared and platform-specific setting values.
 - Applied schema versions.
 - Stable directory links.
 - Imported policy catalogs.
@@ -39,6 +40,8 @@ The database starts with these records:
 Dappy adds the configured directory base as the first managed root. It also adds one initial baseline policy when the database has no policy for that root. Administrators can add more roots and manage policy revisions in the interface.
 
 SQL uses Go's standard `database/sql` package. Queries use parameters and accept a `context.Context`. Schema changes run in transactions. Dappy uses no object-relational mapper and no migration framework.
+
+The setting value column also reads the earlier scalar and list formats. New platform-specific values use a versioned JSON representation in the same column. This preserves existing SQLite databases and does not require a schema migration.
 
 ## Dependency decision
 

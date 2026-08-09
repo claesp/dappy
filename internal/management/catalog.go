@@ -14,15 +14,72 @@ const ExchangeFormatVersion = 1
 type ValueType string
 
 const (
-	ValueBoolean ValueType = "boolean"
-	ValueString  ValueType = "string"
-	ValueInteger ValueType = "integer"
-	ValueVersion ValueType = "version"
-	ValueAppID   ValueType = "application-id"
+	ValueBoolean  ValueType = "boolean"
+	ValueString   ValueType = "string"
+	ValueInteger  ValueType = "integer"
+	ValueDecimal  ValueType = "decimal"
+	ValueVersion  ValueType = "version"
+	ValueAppID    ValueType = "application-id"
+	ValueURL      ValueType = "url"
+	ValueDate     ValueType = "date"
+	ValueDateTime ValueType = "date-time"
+	ValueDuration ValueType = "duration"
 )
 
 func ValueTypes() []ValueType {
-	return []ValueType{ValueBoolean, ValueString, ValueInteger, ValueVersion, ValueAppID}
+	return []ValueType{ValueBoolean, ValueString, ValueInteger, ValueDecimal, ValueVersion, ValueAppID, ValueURL, ValueDate, ValueDateTime, ValueDuration}
+}
+
+func (v ValueType) Label() string {
+	switch v {
+	case ValueBoolean:
+		return "True or false"
+	case ValueString:
+		return "Text"
+	case ValueInteger:
+		return "Whole number"
+	case ValueDecimal:
+		return "Decimal number"
+	case ValueVersion:
+		return "Version"
+	case ValueAppID:
+		return "Application identifier"
+	case ValueURL:
+		return "Web address"
+	case ValueDate:
+		return "Date"
+	case ValueDateTime:
+		return "Date and time"
+	case ValueDuration:
+		return "Duration"
+	default:
+		return string(v)
+	}
+}
+
+type ValueMode string
+
+const (
+	ValueShared              ValueMode = "shared"
+	ValuePlatformOverridable ValueMode = "platform-overridable"
+	ValuePlatformRequired    ValueMode = "platform-required"
+)
+
+func ValueModes() []ValueMode {
+	return []ValueMode{ValueShared, ValuePlatformOverridable, ValuePlatformRequired}
+}
+
+func (v ValueMode) Label() string {
+	switch v {
+	case ValueShared, "":
+		return "Shared value"
+	case ValuePlatformOverridable:
+		return "Shared value with platform overrides"
+	case ValuePlatformRequired:
+		return "Value required for each platform"
+	default:
+		return string(v)
+	}
 }
 
 type CatalogSource struct {
@@ -48,6 +105,7 @@ type SettingDefinition struct {
 	Label         string            `json:"label"`
 	Description   string            `json:"description,omitempty"`
 	ValueType     ValueType         `json:"value_type"`
+	ValueMode     ValueMode         `json:"value_mode,omitempty"`
 	Multiple      bool              `json:"multiple,omitempty"`
 	AllowedValues []string          `json:"allowed_values,omitempty"`
 	Mappings      []PlatformMapping `json:"mappings"`
@@ -93,11 +151,11 @@ func BuiltInCatalog() Catalog {
 			{Key: PlatformLinux, DisplayName: "Linux"},
 		},
 		Settings: []SettingDefinition{
-			{Key: SettingPasscode, Label: "Require a device passcode", ValueType: ValueBoolean, AllowedValues: []string{"required", "not-required"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.passcode.required", ValueMap: map[string]string{"required": "true", "not-required": "false"}}, {Platform: PlatformAndroid, Target: "passwordPolicies.requirePassword", ValueMap: map[string]string{"required": "true", "not-required": "false"}}}},
-			{Key: SettingEncryption, Label: "Require storage encryption", ValueType: ValueBoolean, AllowedValues: []string{"required", "not-required"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.security.fileVault", ValueMap: map[string]string{"required": "enabled", "not-required": "disabled"}}, {Platform: PlatformAndroid, Target: "encryptionPolicy", ValueMap: map[string]string{"required": "ENABLED_WITH_PASSWORD", "not-required": "ENCRYPTION_POLICY_UNSPECIFIED"}}}},
-			{Key: SettingMinimumOSVersion, Label: "Minimum operating system version", ValueType: ValueVersion, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.softwareupdate.enforcement.specific.version"}, {Platform: PlatformAndroid, Target: "minimumVersionCode"}}},
-			{Key: SettingBlockScreenshots, Label: "Block screenshots", ValueType: ValueBoolean, AllowedValues: []string{"true", "false"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.restrictions.allowScreenShot", ValueMap: map[string]string{"true": "false", "false": "true"}}, {Platform: PlatformAndroid, Target: "screenCaptureDisabled"}}},
-			{Key: SettingRequiredApp, Label: "Required applications", ValueType: ValueAppID, Multiple: true, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.app.managed"}, {Platform: PlatformAndroid, Target: "applications[].packageName"}}},
+			{Key: SettingPasscode, Label: "Require a device passcode", ValueType: ValueBoolean, ValueMode: ValueShared, AllowedValues: []string{"required", "not-required"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.passcode.required", ValueMap: map[string]string{"required": "true", "not-required": "false"}}, {Platform: PlatformAndroid, Target: "passwordPolicies.requirePassword", ValueMap: map[string]string{"required": "true", "not-required": "false"}}}},
+			{Key: SettingEncryption, Label: "Require storage encryption", ValueType: ValueBoolean, ValueMode: ValueShared, AllowedValues: []string{"required", "not-required"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.security.fileVault", ValueMap: map[string]string{"required": "enabled", "not-required": "disabled"}}, {Platform: PlatformAndroid, Target: "encryptionPolicy", ValueMap: map[string]string{"required": "ENABLED_WITH_PASSWORD", "not-required": "ENCRYPTION_POLICY_UNSPECIFIED"}}}},
+			{Key: SettingMinimumOSVersion, Label: "Minimum operating system version", ValueType: ValueVersion, ValueMode: ValuePlatformRequired, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.softwareupdate.enforcement.specific.version"}, {Platform: PlatformAndroid, Target: "minimumVersionCode"}}},
+			{Key: SettingBlockScreenshots, Label: "Block screenshots", ValueType: ValueBoolean, ValueMode: ValueShared, AllowedValues: []string{"true", "false"}, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.restrictions.allowScreenShot", ValueMap: map[string]string{"true": "false", "false": "true"}}, {Platform: PlatformAndroid, Target: "screenCaptureDisabled"}}},
+			{Key: SettingRequiredApp, Label: "Required applications", ValueType: ValueAppID, ValueMode: ValuePlatformOverridable, Multiple: true, Mappings: []PlatformMapping{{Platform: PlatformApple, Target: "com.apple.configuration.app.managed"}, {Platform: PlatformAndroid, Target: "applications[].packageName"}}},
 		},
 	}
 }
@@ -111,6 +169,11 @@ func ParseCatalog(data []byte) (Catalog, error) {
 	}
 	if len(catalog.Platforms) == 0 {
 		catalog.Platforms = platformsFromMappings(catalog.Settings)
+	}
+	for index := range catalog.Settings {
+		if catalog.Settings[index].ValueMode == "" {
+			catalog.Settings[index].ValueMode = ValueShared
+		}
 	}
 	if err := catalog.Validate(); err != nil {
 		return Catalog{}, err
@@ -138,6 +201,13 @@ func (c Catalog) Validate() error {
 		if !slices.Contains(ValueTypes(), setting.ValueType) {
 			return fmt.Errorf("policy setting %s has an unsupported value type", setting.Key)
 		}
+		valueMode := setting.ValueMode
+		if valueMode == "" {
+			valueMode = ValueShared
+		}
+		if !slices.Contains(ValueModes(), valueMode) {
+			return fmt.Errorf("policy setting %s has an unsupported value mode", setting.Key)
+		}
 		allowedValues := map[string]bool{}
 		for _, value := range setting.AllowedValues {
 			if strings.TrimSpace(value) == "" || allowedValues[value] {
@@ -159,6 +229,9 @@ func (c Catalog) Validate() error {
 					return fmt.Errorf("policy setting %s has an invalid value mapping", setting.Key)
 				}
 			}
+		}
+		if valueMode == ValuePlatformRequired && len(mappedPlatforms) == 0 {
+			return fmt.Errorf("policy setting %s requires at least one platform mapping", setting.Key)
 		}
 	}
 	return nil
@@ -224,7 +297,7 @@ func (c Catalog) Translate(policy EffectivePolicy, platform Platform) Translatio
 			continue
 		}
 		mapping := definition.Mappings[mappingIndex]
-		values := setting.ValuesList()
+		values := setting.ValuesFor(platform)
 		for _, value := range values {
 			if mapped, ok := mapping.ValueMap[value]; ok {
 				value = mapped

@@ -97,7 +97,7 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - Container health and live integration tests
 - Local development PKI, HTTPS, and verified LDAPS
 - Deterministic large LDAP dataset with paired people and devices
-- Server-side pagination for all LDAP entry tables
+- Server-side pagination for all LDAP entry tables, with links shown only when a target page is available
 - Unit, HTTP, race, vet, and module-integrity checks
 
 ## Known limits

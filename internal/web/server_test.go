@@ -184,6 +184,33 @@ func TestPaginationLinksPreserveSearchAndHistory(t *testing.T) {
 	}
 }
 
+func TestPaginationHidesUnavailableLinks(t *testing.T) {
+	tests := []struct {
+		name         string
+		pagination   pagination
+		wantPrevious bool
+		wantNext     bool
+	}{
+		{name: "only page", pagination: pagination{Page: 1, Count: 12}},
+		{name: "first page", pagination: pagination{Page: 1, Count: 50, NextURL: "/users?cursor=next"}, wantNext: true},
+		{name: "last page", pagination: pagination{Page: 3, Count: 20, PreviousURL: "/users?cursor=previous"}, wantPrevious: true},
+		{name: "middle page", pagination: pagination{Page: 2, Count: 50, PreviousURL: "/users", NextURL: "/users?cursor=next"}, wantPrevious: true, wantNext: true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			var output bytes.Buffer
+			if err := testServer(t).templates.ExecuteTemplate(&output, "pagination", test.pagination); err != nil {
+				t.Fatal(err)
+			}
+			gotPrevious := strings.Contains(output.String(), "Previous")
+			gotNext := strings.Contains(output.String(), "Next")
+			if gotPrevious != test.wantPrevious || gotNext != test.wantNext {
+				t.Fatalf("pagination links: previous = %t, next = %t; body = %s", gotPrevious, gotNext, output.String())
+			}
+		})
+	}
+}
+
 func TestCreateUserValidation(t *testing.T) {
 	s := testServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(url.Values{"first_name": {"Only"}, "status": {"active"}}.Encode()))

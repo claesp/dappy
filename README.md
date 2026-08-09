@@ -14,6 +14,7 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - Responsive and accessible server-rendered interface
 - Input validation and basic HTTP security headers
 - OpenLDAP administrator sign-in
+- Clickable administrator entry and live LDAP server status
 - Secure server-side sessions and form protection
 - Live schema discovery and a generic entry editor
 - Naming, content, and placement rules when the LDAP server publishes them
@@ -69,6 +70,7 @@ make container-down
 - [OpenLDAP development service](docs/openldap.md)
 - [Schema-aware interface](docs/schema-discovery.md)
 - [Local TLS certificates](docs/tls.md)
+- [Server status and administrator entry](docs/server-status.md)
 - [Project decisions and status](STATUS.md)
 
 ## Safety notice

@@ -1,3 +1,8 @@
+dn: cn=admin,dc=example,dc=test
+objectClass: organizationalRole
+cn: admin
+description: Dappy development directory administrator
+
 dn: ou=people,dc=example,dc=test
 objectClass: organizationalUnit
 ou: people

@@ -21,6 +21,8 @@ Development settings:
 - Administrator DN: `cn=admin,dc=example,dc=test`
 - Administrator password: `development-only`
 
+The bootstrap stores the administrator DN as an `organizationalRole` entry. This allows the administrator profile in Dappy to open a normal LDAP entry page. OpenLDAP keeps the Root DN password in its server configuration.
+
 Dappy uses these environment settings in `compose.yaml`:
 
 - `DAPPY_LDAP_URL`: LDAP server address

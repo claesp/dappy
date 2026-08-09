@@ -36,6 +36,12 @@ Login performs an LDAP Bind with the configured administrator DN. Only that admi
 
 Session and form tokens use `crypto/rand`. Sessions are kept in process memory for eight hours. Cookies are HTTP-only and use strict same-site rules. The container service enables secure cookies and sends a strict transport security header.
 
+The authenticated identity includes the encoded LDAP entry ID. The sidebar profile opens that entry through the general schema-driven detail page. The development bootstrap stores the Root DN as an `organizationalRole` so this link resolves to real LDAP data.
+
+### Server status
+
+The directory indicator performs a live LDAP read. It links to a protected status page with Root DSE values, directory-base values, connection metadata, and schema counts. Dappy uses a reported vendor name, organization, or domain component as the display name. A failed read changes the indicator to **Offline**. Password attributes are not displayed.
+
 ### TLS
 
 The development container path uses HTTPS on port 8443 and LDAPS on port 1636. Dappy verifies the LDAP server name and certificate chain. The Go clients and servers require TLS 1.2 or later.
@@ -58,6 +64,8 @@ A local check with the full dataset returned about 621 KB for People, 669 KB for
 
 - Live OpenLDAP connection and schema discovery
 - Administrator login and logout
+- Clickable administrator LDAP entry
+- Live Root DSE and directory server status page
 - Route protection, session rotation, and CSRF checks
 - Generic directory search, detail, create, edit, and delete pages
 - Structural and auxiliary entry type selection

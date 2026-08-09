@@ -54,6 +54,46 @@ func NewLDAPStore(config LDAPConfig) (*LDAPStore, error) {
 
 func (s *LDAPStore) Schema() SchemaInfo { return s.schema }
 
+func (s *LDAPStore) ServerInfo() (ServerInfo, error) {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return ServerInfo{}, err
+	}
+	defer conn.Close()
+	rootResult, err := conn.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"*", "+"}, nil))
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("read LDAP server information: %w", err)
+	}
+	if len(rootResult.Entries) != 1 {
+		return ServerInfo{}, errors.New("LDAP server information is unavailable")
+	}
+	baseResult, err := conn.Search(ldap.NewSearchRequest(s.config.BaseDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"*", "+"}, nil))
+	if err != nil {
+		return ServerInfo{}, fmt.Errorf("read directory base information: %w", err)
+	}
+	if len(baseResult.Entries) != 1 {
+		return ServerInfo{}, errors.New("directory base information is unavailable")
+	}
+	rootEntry, baseEntry := rootResult.Entries[0], baseResult.Entries[0]
+	name := first(rootEntry.GetAttributeValue("vendorName"), baseEntry.GetAttributeValue("o"), baseEntry.GetAttributeValue("dc"), "Directory server")
+	return ServerInfo{
+		Name: name, URL: s.config.URL, BaseDN: s.config.BaseDN, SchemaDN: s.schema.SchemaDN, Online: true,
+		Sections: []ServerSection{serverSection("LDAP server information", rootEntry), serverSection("Directory base information", baseEntry)},
+	}, nil
+}
+
+func serverSection(name string, entry *ldap.Entry) ServerSection {
+	section := ServerSection{Name: name}
+	for _, attribute := range entry.Attributes {
+		if strings.EqualFold(attribute.Name, "userPassword") {
+			continue
+		}
+		section.Attributes = append(section.Attributes, ServerAttribute{Name: attribute.Name, Label: FriendlyName(attribute.Name), Values: append([]string(nil), attribute.Values...)})
+	}
+	slices.SortFunc(section.Attributes, func(a, b ServerAttribute) int { return strings.Compare(a.Label, b.Label) })
+	return section
+}
+
 func (s *LDAPStore) connect(bindDN, password string) (*ldap.Conn, error) {
 	parsed, err := url.Parse(s.config.URL)
 	if err != nil {
@@ -155,7 +195,7 @@ func (s *LDAPStore) Authenticate(identifier, password string) (Identity, error) 
 		return Identity{}, errors.New("invalid credentials")
 	}
 	conn.Close()
-	return Identity{DN: dn, Name: "Directory administrator", Username: username}, nil
+	return Identity{ID: encodeID(dn), DN: dn, Name: "Directory administrator", Username: username}, nil
 }
 
 func (s *LDAPStore) Users(query, status string) []User {

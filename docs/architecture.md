@@ -43,3 +43,9 @@ Every management page requires an authenticated session. The login password is u
 Every state-changing form includes a session-bound token. Session identifiers and form tokens use cryptographically secure random bytes. LDAP filters, names, and distinguished names use the escaping functions from the LDAP client.
 
 The container setup uses HTTPS for the browser connection and verified LDAPS for the directory connection. Dappy requires TLS 1.2 or later. The HTTPS response includes a strict transport security header. Development certificates form a root, intermediate, and server certificate chain.
+
+## Server discovery
+
+Dappy reads the Root DSE and the configured directory base for the server status page. It does not use a fixed Root DSE field list. The page can therefore show vendor-specific server capabilities. It omits password values.
+
+The sidebar performs the same live read before it renders. A successful read shows the detected server name and **Online**. A failed read shows **Directory server** and **Offline**.

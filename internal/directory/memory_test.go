@@ -40,3 +40,19 @@ func TestComputerSearch(t *testing.T) {
 		t.Fatalf("disabled filter returned %d computers", len(got))
 	}
 }
+
+func TestServerAndAdministratorEntries(t *testing.T) {
+	store := NewMemoryStore()
+	info, err := store.ServerInfo()
+	if err != nil || !info.Online || info.Name == "" || len(info.Sections) == 0 {
+		t.Fatalf("server info = %#v, error = %v", info, err)
+	}
+	identity, err := store.Authenticate("admin", "development-only")
+	if err != nil || identity.ID == "" {
+		t.Fatalf("administrator identity = %#v, error = %v", identity, err)
+	}
+	entry, err := store.Entry(identity.ID)
+	if err != nil || entry.DN != identity.DN {
+		t.Fatalf("administrator entry = %#v, error = %v", entry, err)
+	}
+}

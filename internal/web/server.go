@@ -39,6 +39,7 @@ type pageData struct {
 	Editing                              bool
 	Schema                               directory.SchemaInfo
 	Identity                             directory.Identity
+	Server                               directory.ServerInfo
 	CSRFToken, LoginError                string
 	Entries                              []directory.DirectoryEntry
 	Entry                                directory.DirectoryEntry
@@ -112,6 +113,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /directory/{id}", s.directoryUpdate)
 	s.mux.HandleFunc("POST /directory/{id}/delete", s.directoryDelete)
 	s.mux.HandleFunc("GET /directory-schema", s.schemaPage)
+	s.mux.HandleFunc("GET /server-status", s.serverStatus)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		if _, err := s.store.Entries(""); err != nil {
 			http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
@@ -126,6 +128,12 @@ func (s *Server) routes() {
 }
 func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, data pageData) {
 	data.Schema = s.store.Schema()
+	if data.Server.Name == "" {
+		data.Server, _ = s.store.ServerInfo()
+	}
+	if data.Server.Name == "" {
+		data.Server.Name = "Directory server"
+	}
 	if session, ok := auth.SessionFromContext(r.Context()); ok {
 		data.Identity = session.Identity
 		data.CSRFToken = session.CSRFToken
@@ -344,6 +352,15 @@ func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) schemaPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "schema.html", pageData{Title: "Directory fields", Section: "schema"})
+}
+func (s *Server) serverStatus(w http.ResponseWriter, r *http.Request) {
+	info, err := s.store.ServerInfo()
+	data := pageData{Title: "Server status", Section: "server", Server: info}
+	if err != nil {
+		data.Server.Name = "Directory server"
+		data.PageError = "Dappy could not read the LDAP server."
+	}
+	s.render(w, r, "server-status.html", data)
 }
 func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.Entries(r.URL.Query().Get("q"))
@@ -568,7 +585,7 @@ func securityHeaders(next http.Handler, strictTransport bool) http.Handler {
 func (s *Server) authentication(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.authenticationDisabled {
-			session := auth.Session{Identity: directory.Identity{DN: "test", Name: "Test administrator", Username: "admin"}, CSRFToken: "test-csrf"}
+			session := auth.Session{Identity: directory.Identity{ID: "admin", DN: "test", Name: "Test administrator", Username: "admin"}, CSRFToken: "test-csrf"}
 			next.ServeHTTP(w, r.WithContext(auth.NewContext(r.Context(), session)))
 			return
 		}

@@ -43,8 +43,17 @@ func (s *MemoryStore) Schema() SchemaInfo {
 	return SchemaInfo{BaseDN: "fake", PeopleDN: "fake", ComputersDN: "fake", PersonClass: "fake person", ComputerClass: "fake computer"}
 }
 
+func (s *MemoryStore) ServerInfo() (ServerInfo, error) {
+	return ServerInfo{Name: "Fake development directory", URL: "memory", BaseDN: "fake", SchemaDN: "fake", Online: true, Sections: []ServerSection{{Name: "Server information", Attributes: []ServerAttribute{{Name: "description", Label: "Description", Values: []string{"In-memory development data"}}}}}}, nil
+}
+
 func (s *MemoryStore) Entries(query string) ([]DirectoryEntry, error) { return nil, nil }
-func (s *MemoryStore) Entry(string) (DirectoryEntry, error)           { return DirectoryEntry{}, ErrNotFound }
+func (s *MemoryStore) Entry(id string) (DirectoryEntry, error) {
+	if id == "admin" {
+		return DirectoryEntry{ID: "admin", DN: "cn=admin,fake", Name: "Directory administrator", ObjectClasses: []string{"organizationalRole"}, Fields: []EntryField{{Name: "cn", Label: "Name", Values: []string{"Directory administrator"}}}}, nil
+	}
+	return DirectoryEntry{}, ErrNotFound
+}
 func (s *MemoryStore) CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error) {
 	return DirectoryEntry{}, errors.New("generic entries are unavailable in the fake store")
 }
@@ -55,7 +64,7 @@ func (s *MemoryStore) DeleteEntry(string) error { return ErrNotFound }
 
 func (s *MemoryStore) Authenticate(identifier, password string) (Identity, error) {
 	if identifier == "admin" && password == "development-only" {
-		return Identity{DN: "cn=admin,fake", Name: "Directory administrator", Username: "admin"}, nil
+		return Identity{ID: "admin", DN: "cn=admin,fake", Name: "Directory administrator", Username: "admin"}, nil
 	}
 	return Identity{}, errors.New("invalid credentials")
 }

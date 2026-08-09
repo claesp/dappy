@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -9,6 +10,12 @@ import (
 
 	"dappy/internal/directory"
 )
+
+type offlineStore struct{ *directory.MemoryStore }
+
+func (offlineStore) ServerInfo() (directory.ServerInfo, error) {
+	return directory.ServerInfo{}, errors.New("directory unavailable")
+}
 
 func testServer(t *testing.T) *Server {
 	t.Helper()
@@ -21,7 +28,7 @@ func testServer(t *testing.T) *Server {
 
 func TestPagesRender(t *testing.T) {
 	s := testServer(t)
-	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/new", "/structure", "/healthz"} {
+	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/new", "/structure", "/directory/admin", "/server-status", "/healthz"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()
@@ -30,6 +37,30 @@ func TestPagesRender(t *testing.T) {
 				t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestSidebarLinksAdministratorAndServer(t *testing.T) {
+	s := testServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+	for _, expected := range []string{"href=\"/directory/admin\"", "href=\"/server-status\"", "Fake development directory", "Online"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("page does not contain %q", expected)
+		}
+	}
+}
+
+func TestServerStatusShowsOffline(t *testing.T) {
+	s, err := New(offlineStore{MemoryStore: directory.NewMemoryStore()}, WithAuthenticationDisabled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/server-status", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Offline") || !strings.Contains(rec.Body.String(), "could not read") {
+		t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
 	}
 }
 

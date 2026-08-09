@@ -112,7 +112,23 @@ type DirectoryEntry struct {
 }
 
 type Identity struct {
-	DN, Name, Username string
+	ID, DN, Name, Username string
+}
+
+type ServerInfo struct {
+	Name, URL, BaseDN, SchemaDN string
+	Online                      bool
+	Sections                    []ServerSection
+}
+
+type ServerSection struct {
+	Name       string
+	Attributes []ServerAttribute
+}
+
+type ServerAttribute struct {
+	Name, Label string
+	Values      []string
 }
 
 type Store interface {
@@ -132,6 +148,7 @@ type Store interface {
 	CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error)
 	UpdateEntry(string, map[string][]string) (DirectoryEntry, error)
 	DeleteEntry(string) error
+	ServerInfo() (ServerInfo, error)
 }
 
 type Authenticator interface {

@@ -20,8 +20,16 @@ func TestLDAPStoreIntegration(t *testing.T) {
 		t.Fatal("schema catalog is empty")
 	}
 	identity, err := store.Authenticate("admin", "development-only")
-	if err != nil || identity.DN == "" {
+	if err != nil || identity.DN == "" || identity.ID == "" {
 		t.Fatalf("administrator login failed: %v", err)
+	}
+	adminEntry, err := store.Entry(identity.ID)
+	if err != nil || adminEntry.DN != identity.DN {
+		t.Fatalf("administrator entry failed: %#v, %v", adminEntry, err)
+	}
+	serverInfo, err := store.ServerInfo()
+	if err != nil || !serverInfo.Online || serverInfo.Name == "" || len(serverInfo.Sections) != 2 {
+		t.Fatalf("server information failed: %#v, %v", serverInfo, err)
 	}
 	entries, err := store.Entries("maya")
 	if err != nil {

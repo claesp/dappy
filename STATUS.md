@@ -16,6 +16,8 @@ Administrators can add, edit, and delete catalog settings. They can also define 
 
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 
+Policy mapping cards use the same padded header component as other panels. Long platform target names and their values use separate flexible columns and cannot overlap.
+
 Person policies follow the owner link to each Device. They replace matching Device policy values. Values that are not set for the Person still inherit from the Device or directory hierarchy. Unowned Devices use their Device and hierarchy policies.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.

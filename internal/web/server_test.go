@@ -144,7 +144,7 @@ func TestPolicyDetailShowsCatalogSettingNamesAndValues(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/policies/baseline", nil))
 	body := rec.Body.String()
-	for _, expected := range []string{"Require a device passcode", "require_passcode", "required"} {
+	for _, expected := range []string{"Require a device passcode", "require_passcode", "required", `<div class="panel-head"><h2>Apple mapping</h2></div>`, `<div class="panel-head"><h2>Android mapping</h2></div>`} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("policy detail does not contain %q; body = %s", expected, body)
 		}

@@ -345,6 +345,34 @@ func TestSidebarLinksAdministratorAndServer(t *testing.T) {
 	}
 }
 
+func TestSidebarGroupsAdvancedAndAdministrativePages(t *testing.T) {
+	s := testServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/structure", nil))
+	body := rec.Body.String()
+	for _, expected := range []string{
+		`<details class="nav-submenu" open>`,
+		`<span>Advanced</span>`,
+		`href="/structure"`,
+		`href="/directory"`,
+		`href="/directory-schema"`,
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("sidebar does not contain %q", expected)
+		}
+	}
+	if strings.Count(body, `class="nav-divider"`) != 2 {
+		t.Fatalf("sidebar divider count = %d, want 2", strings.Count(body, `class="nav-divider"`))
+	}
+	advanced := strings.Index(body, `<span>Advanced</span>`)
+	policies := strings.Index(body, `href="/policies"`)
+	certificates := strings.Index(body, `href="/certificates"`)
+	audit := strings.Index(body, `href="/audit"`)
+	if advanced < 0 || policies < advanced || certificates < policies || audit < certificates {
+		t.Fatalf("sidebar order is not Advanced, Policies, Certificates, Audit")
+	}
+}
+
 func TestDashboardUsesAdministratorNameAndDeviceLanguage(t *testing.T) {
 	s := testServer(t)
 	rec := httptest.NewRecorder()

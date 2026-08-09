@@ -68,6 +68,8 @@ The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09:
 
 The overview shows up to five People and five Devices. Both lists use the same row layout and navigation chevron.
 
+The main navigation groups Structure, Directory, and Available fields under **Advanced**. Policies and Certificates form a separate group. Audit history is the final group.
+
 The selected Dappy mark is based on refinement C5. Two Nordic cove curves use one shared path rotated 180 degrees. The SVG is white, grey, and black with increased negative space. CSS adds one bright purple current with a black outline when the interface displays the mark. See `docs/logo.md`.
 
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.

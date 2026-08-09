@@ -54,12 +54,6 @@ The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09:
 
 The selected Dappy mark is based on refinement C5. Two Nordic cove curves use one shared path rotated 180 degrees. The SVG is white, grey, and black with increased negative space. CSS adds one bright purple current with a black outline when the interface displays the mark. See `docs/logo.md`.
 
-A separate review sheet contains 12 black-and-white wordmark studies. It is available at `/static/logo-concepts.svg` in the development application. These studies do not replace the current logo. Select at most three concepts before the next design round. See `docs/branding/README.md`.
-
-The wordmark review favored concept 06, with interest in 08 and the idea behind 03. A second sheet therefore tests nine standalone symbols in ripple, open-loop, and compact-fjord families. It is available at `/static/logo-symbol-concepts.svg`. The production logo remains unchanged during review.
-
-A third sheet combines F2 and R2 with selected ideas from R1 and O3. Six candidates use asymmetrical coast curls, unequal currents, and opposing coves. The designs avoid common audio-wave, radio-arc, infinity-loop, and plain-spiral constructions. The sheet is available at `/static/logo-refinement-concepts.svg`. This is a visual-similarity review, not legal trademark clearance.
-
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
 
 The current directory path appears in a prominent location card above the search controls. It uses normal interface text, supports long wrapped paths on small screens, and keeps the Parent action with the location context.

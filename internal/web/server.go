@@ -502,8 +502,9 @@ func (s *Server) computerPolicy(w http.ResponseWriter, r *http.Request) {
 				catalog = stored
 			}
 		}
-		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
-		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
+		// Pass a known Device platform as the final argument when directory
+		// discovery provides one. An empty value keeps all catalog platforms.
+		data.PlatformMappings = platformMappingViews("/computers/"+url.PathEscape(device.ID)+"/policy", catalog, effective, management.Platform(r.URL.Query().Get("platform")), "")
 	}
 	s.render(w, r, "computer-policy.html", data)
 }
@@ -576,19 +577,7 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))
 			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: label, Value: policySettingDisplayValue(setting, catalog), EditURL: baseURL + "/edit", DeleteURL: baseURL + "/delete"})
 		}
-		activePlatform := management.Platform(r.URL.Query().Get("platform"))
-		if _, exists := catalog.Platform(activePlatform); !exists && len(catalog.Platforms) > 0 {
-			activePlatform = catalog.Platforms[0].Key
-		}
-		for _, platform := range catalog.Platforms {
-			data.PlatformMappings = append(data.PlatformMappings, platformMappingView{
-				Key:         string(platform.Key),
-				DisplayName: platform.DisplayName,
-				URL:         "/policies/" + revisions[0].Policy.ID + "?platform=" + url.QueryEscape(string(platform.Key)),
-				Active:      platform.Key == activePlatform,
-				Translation: catalog.Translate(effective, platform.Key),
-			})
-		}
+		data.PlatformMappings = platformMappingViews("/policies/"+revisions[0].Policy.ID, catalog, effective, management.Platform(r.URL.Query().Get("platform")), "")
 	} else {
 		for _, setting := range revisions[0].Policy.Settings {
 			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))
@@ -606,6 +595,30 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 	data.PolicySettings = data.PolicySettings[start:end]
 	data.Pagination = offsetPagination(r, page, settingsPageSize, settingsTotal)
 	s.render(w, r, "policy-detail.html", data)
+}
+
+func platformMappingViews(baseURL string, catalog management.Catalog, effective management.EffectivePolicy, requested, restrictedTo management.Platform) []platformMappingView {
+	platforms := make([]management.PlatformDefinition, 0, len(catalog.Platforms))
+	for _, platform := range catalog.Platforms {
+		if restrictedTo == "" || platform.Key == restrictedTo {
+			platforms = append(platforms, platform)
+		}
+	}
+	activePlatform := requested
+	if !slices.ContainsFunc(platforms, func(platform management.PlatformDefinition) bool { return platform.Key == activePlatform }) && len(platforms) > 0 {
+		activePlatform = platforms[0].Key
+	}
+	views := make([]platformMappingView, 0, len(platforms))
+	for _, platform := range platforms {
+		views = append(views, platformMappingView{
+			Key:         string(platform.Key),
+			DisplayName: platform.DisplayName,
+			URL:         baseURL + "?platform=" + url.QueryEscape(string(platform.Key)),
+			Active:      platform.Key == activePlatform,
+			Translation: catalog.Translate(effective, platform.Key),
+		})
+	}
+	return views
 }
 
 func policySettingDisplayValue(setting management.Setting, catalog management.Catalog) string {

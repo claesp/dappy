@@ -481,12 +481,23 @@ func TestDeviceManagementPolicyPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/computers/c-201/policy", nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/computers/c-201/policy?platform=linux", nil))
 	body := rec.Body.String()
-	for _, expected := range []string{"Effective policy", "Directory baseline", "Device location policy", "Apple preview", "Android preview"} {
+	for _, expected := range []string{"Effective policy", "Directory baseline", "Device location policy", "Apple", "Android", "Microsoft", "Linux preview", `aria-selected="true" class="active" href="/computers/c-201/policy?platform=linux"`} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("policy preview does not contain %q; body = %s", expected, body)
 		}
+	}
+	if strings.Contains(body, "Apple preview") {
+		t.Fatalf("policy preview includes an inactive platform panel; body = %s", body)
+	}
+}
+
+func TestPlatformMappingViewsRestrictsKnownDevicePlatform(t *testing.T) {
+	catalog := management.BuiltInCatalog()
+	views := platformMappingViews("/computers/c-201/policy", catalog, management.EffectivePolicy{}, management.PlatformApple, management.PlatformAndroid)
+	if len(views) != 1 || views[0].Key != "android" || !views[0].Active {
+		t.Fatalf("platformMappingViews() = %#v", views)
 	}
 }
 

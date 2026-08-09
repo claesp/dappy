@@ -22,6 +22,8 @@ A value can be shared, optionally replaced for one platform, or required for eve
 
 The Device model is not limited to one form. Future Device metadata can identify tablets, laptops, desktops, servers, and other types. The same policy resolver can support Microsoft, Apple, and Linux computer management adapters after their capability catalogs exist.
 
+The Device Policy page reads its platform preview tabs from the active catalog. It shows all platforms until Dappy can identify the Device platform. The server-side view can then restrict the page to the matching platform without changing the template.
+
 ## Managed directory roots
 
 An organization can have more than one managed directory root. Each policy names its root. A policy applies only to a Device in the same root.

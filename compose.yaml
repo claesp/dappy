@@ -1,0 +1,31 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "8080:8080"
+    environment:
+      DAPPY_ADDR: ":8080"
+    depends_on:
+      ldap:
+        condition: service_healthy
+
+  ldap:
+    image: docker.io/osixia/openldap:1.5.0
+    hostname: ldap
+    environment:
+      LDAP_ORGANISATION: "Dappy Test"
+      LDAP_DOMAIN: "example.test"
+      LDAP_ADMIN_PASSWORD: "development-only"
+      LDAP_TLS: "false"
+    ports:
+      - "1389:389"
+    volumes:
+      - ./deploy/ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-dappy.ldif:ro
+    command: ["--copy-service"]
+    healthcheck:
+      test: ["CMD", "ldapsearch", "-x", "-H", "ldap://localhost", "-b", "dc=example,dc=test", "-D", "cn=admin,dc=example,dc=test", "-w", "development-only"]
+      interval: 10s
+      timeout: 5s
+      retries: 10

@@ -160,6 +160,122 @@ func TestPolicyCreateStoresRevisionAndAuditEvent(t *testing.T) {
 	}
 }
 
+func TestPolicyCatalogPlatformAndSettingCRUD(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, path := range []string{"/policy-catalog/platforms/new", "/policy-catalog/settings/new"} {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s status = %d; body = %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	postForm(t, s, "/policy-catalog/platforms", url.Values{"key": {"example"}, "display_name": {"Example Platform"}})
+	postForm(t, s, "/policy-catalog/settings", url.Values{
+		"key":                        {"required_packages"},
+		"display_name":               {"Required packages"},
+		"value_type":                 {"application-id"},
+		"multiple":                   {"true"},
+		"mapping.example.target":     {"packages[].identifier"},
+		"mapping.example.minimum_os": {"5.0"},
+		"mapping.example.value_map":  {"old.package=new.package"},
+	})
+
+	catalog, err := db.Catalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform, platformExists := catalog.Platform("example")
+	setting, settingExists := catalog.Definition("required_packages")
+	if !platformExists || platform.DisplayName != "Example Platform" || !settingExists || !setting.Multiple || len(setting.Mappings) != 1 {
+		t.Fatalf("catalog after create = %#v", catalog)
+	}
+
+	postForm(t, s, "/policy-catalog/settings/required_packages", url.Values{
+		"display_name":               {"Required software packages"},
+		"value_type":                 {"application-id"},
+		"multiple":                   {"true"},
+		"mapping.example.target":     {"packages[].identifier"},
+		"mapping.example.minimum_os": {"5.0"},
+	})
+	catalog, err = db.Catalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	setting, _ = catalog.Definition("required_packages")
+	if setting.Label != "Required software packages" {
+		t.Fatalf("updated setting = %#v", setting)
+	}
+
+	postForm(t, s, "/policy-catalog/settings/required_packages/delete", nil)
+	postForm(t, s, "/policy-catalog/platforms/example/delete", nil)
+	catalog, err = db.Catalog(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := catalog.Definition("required_packages"); exists {
+		t.Fatal("deleted setting remains in catalog")
+	}
+	if _, exists := catalog.Platform("example"); exists {
+		t.Fatal("deleted platform remains in catalog")
+	}
+}
+
+func TestPolicyCreateStoresMultipleSettingValues(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	postForm(t, s, "/policies", url.Values{
+		"name":                 {"Required applications"},
+		"root_id":              {root.ID},
+		"scope":                {"root"},
+		"enabled":              {"true"},
+		"setting.required_app": {"org.example.auth\norg.example.vpn"},
+	})
+	policies, err := db.Policies(t.Context(), root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := policies[0].Policy.Settings[0].ValuesList()
+	if len(values) != 2 || values[0] != "org.example.auth" || values[1] != "org.example.vpn" {
+		t.Fatalf("stored values = %q", values)
+	}
+}
+
+func postForm(t *testing.T, server *Server, path string, form url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	if form == nil {
+		form = url.Values{}
+	}
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("POST %s status = %d; body = %s", path, rec.Code, rec.Body.String())
+	}
+	return rec
+}
+
 func TestDeviceManagementPolicyPreview(t *testing.T) {
 	device := directory.Computer{
 		ID:    "c-201",

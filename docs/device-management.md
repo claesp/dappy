@@ -16,6 +16,8 @@ The initial baseline policy is stored in the operational database. The platform 
 
 Dappy now provides policy create, revision, assignment, import, and export pages. A versioned policy catalog maps generic intentions to platform fields. See [Policy catalog and exchange format](policy-catalog.md).
 
+Policy settings can contain one value or an ordered list. The policy catalog defines the value type and cardinality. Administrators enter one list item per line. Each platform adapter receives every item in the effective list.
+
 The Device model is not limited to one form. Future Device metadata can identify tablets, laptops, desktops, servers, and other types. The same policy resolver can support Microsoft, Apple, and Linux computer management adapters after their capability catalogs exist.
 
 ## Managed directory roots

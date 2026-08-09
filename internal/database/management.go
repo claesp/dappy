@@ -2,14 +2,17 @@ package database
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"dappy/internal/management"
 )
 
 const timeFormat = time.RFC3339Nano
+const listValuePrefix = "dappy:list:"
 
 var timeNow = time.Now
 
@@ -98,9 +101,17 @@ func (d *Database) PutPolicyRevision(ctx context.Context, revision management.Po
 		return fmt.Errorf("store policy revision: %w", err)
 	}
 	for position, setting := range revision.Policy.Settings {
+		value := setting.Value
+		if setting.Values != nil {
+			document, err := json.Marshal(setting.Values)
+			if err != nil {
+				return fmt.Errorf("encode policy setting values: %w", err)
+			}
+			value = listValuePrefix + string(document)
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO policy_settings
 			(policy_id, policy_revision, position, name, value) VALUES (?, ?, ?, ?, ?)`,
-			revision.Policy.ID, revision.Revision, position, setting.Key, setting.Value); err != nil {
+			revision.Policy.ID, revision.Revision, position, setting.Key, value); err != nil {
 			return fmt.Errorf("store policy setting: %w", err)
 		}
 	}
@@ -204,8 +215,16 @@ func (d *Database) policySettings(ctx context.Context, policyID string, revision
 	settings := []management.Setting{}
 	for rows.Next() {
 		var setting management.Setting
-		if err := rows.Scan(&setting.Key, &setting.Value); err != nil {
+		var value string
+		if err := rows.Scan(&setting.Key, &value); err != nil {
 			return nil, fmt.Errorf("scan policy setting: %w", err)
+		}
+		if strings.HasPrefix(value, listValuePrefix) {
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(value, listValuePrefix)), &setting.Values); err != nil {
+				return nil, fmt.Errorf("decode policy setting values: %w", err)
+			}
+		} else {
+			setting.Value = value
 		}
 		settings = append(settings, setting)
 	}

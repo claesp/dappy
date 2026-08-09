@@ -16,10 +16,42 @@ The catalog is a versioned JSON document. It contains:
 - Stable Dappy setting keys.
 - Human-readable labels and descriptions.
 - Value types and allowed values.
+- Single-value or list cardinality.
+- Defined platforms and their display names.
 - Platform targets and value mappings.
 - Optional minimum operating system versions.
 
 Dappy includes a small built-in catalog. An administrator can import a replacement on **Policies → Policy catalog**. Dappy validates the document before storage.
+
+## Catalog administration
+
+Use **Policies → Policy catalog** to manage the active catalog. You can:
+
+- Add, edit, and delete a platform.
+- Add, edit, and delete a setting.
+- Map a setting to any defined platform.
+- Define allowed values and provider value conversions.
+- Set an optional minimum operating system version for each mapping.
+
+Platform names and setting names are stable identifiers. You cannot rename them after creation. Change the display name when the text shown to administrators must change. This rule prevents a rename from breaking stored policies or imported documents.
+
+You cannot delete a platform while a setting still maps to it. Remove those mappings first. You can delete a setting while older policy revisions still refer to it. Those revisions keep their stored values, but translation reports that the definition is not present in the active catalog.
+
+Each change creates a new catalog revision. Dappy records the administrator action in the audit history.
+
+## Setting values
+
+A setting has one value type:
+
+- Boolean.
+- String.
+- Integer.
+- Version.
+- Application identifier.
+
+Cardinality is separate from the value type. Select **Allow multiple values** to make a list of any value type. Policy forms then accept one item per line. The JSON policy format stores list items as an ordered array. Platform translation emits one mapped target for each item.
+
+Allowed values are optional. When they exist, every policy value must match one of them. A value mapping can convert each shared value to the value required by one platform.
 
 Dappy does not fetch and apply a catalog automatically. An unexpected upstream change could alter policy meaning. A future update service should:
 

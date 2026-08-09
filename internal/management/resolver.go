@@ -53,6 +53,7 @@ func Resolve(roots []string, device Device, policies []Policy) (EffectivePolicy,
 			settings[setting.Key] = ResolvedSetting{
 				Key:      setting.Key,
 				Value:    setting.Value,
+				Values:   setting.ValuesList(),
 				PolicyID: item.policy.ID,
 				Policy:   item.policy.Name,
 				Scope:    item.policy.Scope,

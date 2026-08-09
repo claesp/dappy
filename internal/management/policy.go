@@ -1,6 +1,9 @@
 package management
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 type Platform string
 
@@ -52,9 +55,29 @@ const (
 )
 
 type Setting struct {
-	Key   SettingKey `json:"key"`
-	Value string     `json:"value"`
+	Key    SettingKey `json:"key"`
+	Value  string     `json:"value,omitempty"`
+	Values []string   `json:"values,omitempty"`
 }
+
+func NewSetting(key SettingKey, values []string, multiple bool) Setting {
+	if !multiple && len(values) > 0 {
+		return Setting{Key: key, Value: values[0]}
+	}
+	return Setting{Key: key, Values: append([]string(nil), values...)}
+}
+
+func (s Setting) ValuesList() []string {
+	if s.Values != nil {
+		return append([]string(nil), s.Values...)
+	}
+	if s.Value == "" {
+		return nil
+	}
+	return []string{s.Value}
+}
+
+func (s Setting) DisplayValue() string { return strings.Join(s.ValuesList(), ", ") }
 
 type Policy struct {
 	ID       string    `json:"id"`
@@ -87,9 +110,22 @@ const (
 type ResolvedSetting struct {
 	Key                     SettingKey
 	Value, PolicyID, Policy string
+	Values                  []string
 	Scope                   ScopeKind
 	ScopeDN                 string
 }
+
+func (s ResolvedSetting) ValuesList() []string {
+	if s.Values != nil {
+		return append([]string(nil), s.Values...)
+	}
+	if s.Value == "" {
+		return nil
+	}
+	return []string{s.Value}
+}
+
+func (s ResolvedSetting) DisplayValue() string { return strings.Join(s.ValuesList(), ", ") }
 
 type EffectivePolicy struct {
 	RootDN, DeviceID string

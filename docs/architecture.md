@@ -28,6 +28,8 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 `internal/management` owns root-aware Device policy inheritance and platform translation. It does not connect to a device management provider.
 
+The active policy catalog is a versioned document. It defines platforms, settings, value types, cardinality, and platform mappings. Catalog administration writes a complete new revision for each change. This keeps import and export independent from the SQLite layout.
+
 `internal/database` implements the operational database with SQLite. The Device management package owns its repository interfaces, so a later database adapter does not expose SQLite to policy code.
 
 `internal/pki` owns certificate request creation, issuer integration, and certificate storage. Its issuer interface supports a local certificate authority now and an external certificate service later.

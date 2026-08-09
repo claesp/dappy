@@ -12,6 +12,8 @@ Dappy now opens a private SQLite operational database. It stores managed roots a
 
 Dappy now has server-rendered administration pages for Device policies, managed roots, the policy catalog, certificate inventory, and audit history. Policies support immutable revisions and portable JSON import and export. The versioned catalog maps generic intentions to Apple and Android fields and can be replaced through a validated JSON import. Stable `entryUUID` links are recorded when an administrator opens a Person or Device.
 
+Administrators can add, edit, and delete catalog settings. They can also define platforms and edit the mapping from each setting to each available platform. A setting has a stable name, display name, value type, optional allowed values, and single-value or list cardinality. Policy forms accept one list item per line. Each catalog change creates a new stored catalog revision and an audit event.
+
 Person policies follow the owner link to each Device. They replace matching Device policy values. Values that are not set for the Person still inherit from the Device or directory hierarchy. Unowned Devices use their Device and hierarchy policies.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.

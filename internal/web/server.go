@@ -82,6 +82,9 @@ type pageData struct {
 	PolicyRevision                       management.PolicyRevision
 	Catalog                              management.Catalog
 	CatalogJSON, ImportJSON              string
+	PlatformDefinition                   management.PlatformDefinition
+	SettingDefinition                    management.SettingDefinition
+	ValueTypes                           []management.ValueType
 	AuditEvents                          []audit.Event
 	DirectoryLinks                       []management.DirectoryLink
 	Certificates                         []certificateView
@@ -137,10 +140,45 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath, "settingValue": func(settings []management.Setting, key management.SettingKey) string {
 		for _, setting := range settings {
 			if setting.Key == key {
-				return setting.Value
+				values := setting.ValuesList()
+				if len(values) > 0 {
+					return values[0]
+				}
 			}
 		}
 		return ""
+	}, "settingValuesText": func(settings []management.Setting, key management.SettingKey) string {
+		for _, setting := range settings {
+			if setting.Key == key {
+				return strings.Join(setting.ValuesList(), "\n")
+			}
+		}
+		return ""
+	}, "valueMapText": func(values map[string]string) string {
+		keys := make([]string, 0, len(values))
+		for key := range values {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		lines := make([]string, 0, len(keys))
+		for _, key := range keys {
+			lines = append(lines, key+"="+values[key])
+		}
+		return strings.Join(lines, "\n")
+	}, "linesText": func(values []string) string {
+		return strings.Join(values, "\n")
+	}, "platformMapping": func(setting management.SettingDefinition, key management.Platform) management.PlatformMapping {
+		for _, mapping := range setting.Mappings {
+			if mapping.Platform == key {
+				return mapping
+			}
+		}
+		return management.PlatformMapping{Platform: key}
+	}, "platformName": func(catalog management.Catalog, key management.Platform) string {
+		if platform, ok := catalog.Platform(key); ok {
+			return platform.DisplayName
+		}
+		return string(key)
 	}}
 	t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/*.html")
 	if err != nil {
@@ -199,6 +237,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /policies/{id}/export", s.policyExport)
 	s.mux.HandleFunc("GET /policy-catalog", s.policyCatalog)
 	s.mux.HandleFunc("POST /policy-catalog", s.policyCatalogImport)
+	s.mux.HandleFunc("GET /policy-catalog/platforms/new", s.policyPlatformNew)
+	s.mux.HandleFunc("POST /policy-catalog/platforms", s.policyPlatformCreate)
+	s.mux.HandleFunc("GET /policy-catalog/platforms/{key}/edit", s.policyPlatformEdit)
+	s.mux.HandleFunc("POST /policy-catalog/platforms/{key}", s.policyPlatformUpdate)
+	s.mux.HandleFunc("POST /policy-catalog/platforms/{key}/delete", s.policyPlatformDelete)
+	s.mux.HandleFunc("GET /policy-catalog/settings/new", s.policySettingNew)
+	s.mux.HandleFunc("POST /policy-catalog/settings", s.policySettingCreate)
+	s.mux.HandleFunc("GET /policy-catalog/settings/{key}/edit", s.policySettingEdit)
+	s.mux.HandleFunc("POST /policy-catalog/settings/{key}", s.policySettingUpdate)
+	s.mux.HandleFunc("POST /policy-catalog/settings/{key}/delete", s.policySettingDelete)
 	s.mux.HandleFunc("GET /managed-roots", s.managedRoots)
 	s.mux.HandleFunc("POST /managed-roots", s.managedRootCreate)
 	s.mux.HandleFunc("POST /managed-roots/{id}/delete", s.managedRootDelete)
@@ -510,7 +558,7 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 	data := pageData{Title: revisions[0].Policy.Name, Section: "policies", PolicyRevision: revisions[0], PolicyRevisions: revisions, Flash: r.URL.Query().Get("notice")}
 	effective := management.EffectivePolicy{RootDN: revisions[0].Policy.RootDN, Settings: make([]management.ResolvedSetting, 0, len(revisions[0].Policy.Settings))}
 	for _, setting := range revisions[0].Policy.Settings {
-		effective.Settings = append(effective.Settings, management.ResolvedSetting{Key: setting.Key, Value: setting.Value, Policy: revisions[0].Policy.Name, Scope: revisions[0].Policy.Scope, ScopeDN: revisions[0].Policy.ScopeDN})
+		effective.Settings = append(effective.Settings, management.ResolvedSetting{Key: setting.Key, Value: setting.Value, Values: setting.ValuesList(), Policy: revisions[0].Policy.Name, Scope: revisions[0].Policy.Scope, ScopeDN: revisions[0].Policy.ScopeDN})
 	}
 	catalog, catalogErr := s.operationalStore.Catalog(r.Context())
 	if catalogErr == nil {
@@ -585,20 +633,52 @@ func (s *Server) policyInput(r *http.Request) (management.PolicyRevision, map[st
 	}
 	catalog, _ := s.operationalStore.Catalog(r.Context())
 	for _, definition := range catalog.Settings {
-		value := strings.TrimSpace(r.FormValue("setting." + string(definition.Key)))
-		if value == "" {
+		input := strings.TrimSpace(r.FormValue("setting." + string(definition.Key)))
+		values := []string{}
+		if definition.Multiple {
+			for _, value := range strings.FieldsFunc(input, func(character rune) bool { return character == '\n' || character == '\r' }) {
+				if value = strings.TrimSpace(value); value != "" {
+					values = append(values, value)
+				}
+			}
+		} else if input != "" {
+			values = append(values, input)
+		}
+		if len(values) == 0 {
 			continue
 		}
-		if len(definition.AllowedValues) > 0 && !slices.Contains(definition.AllowedValues, value) {
-			validation["setting."+string(definition.Key)] = "Select a valid value."
+		for _, value := range values {
+			if err := validatePolicyValue(definition, value); err != nil {
+				validation["setting."+string(definition.Key)] = err.Error()
+				break
+			}
+		}
+		if validation["setting."+string(definition.Key)] != "" {
 			continue
 		}
-		revision.Policy.Settings = append(revision.Policy.Settings, management.Setting{Key: definition.Key, Value: value})
+		revision.Policy.Settings = append(revision.Policy.Settings, management.NewSetting(definition.Key, values, definition.Multiple))
 	}
 	if len(revision.Policy.Settings) == 0 {
 		validation["settings"] = "Set at least one policy value."
 	}
 	return revision, validation
+}
+
+func validatePolicyValue(definition management.SettingDefinition, value string) error {
+	if len(definition.AllowedValues) > 0 && !slices.Contains(definition.AllowedValues, value) {
+		return errors.New("Enter an allowed value.")
+	}
+	switch definition.ValueType {
+	case management.ValueBoolean:
+		if len(definition.AllowedValues) == 0 && value != "true" && value != "false" {
+			return errors.New("Enter true or false.")
+		}
+	case management.ValueInteger:
+		if _, err := strconv.ParseInt(value, 10, 64); err != nil {
+			return errors.New("Enter a whole number.")
+		}
+	}
+	return nil
 }
 
 func (s *Server) policyExport(w http.ResponseWriter, r *http.Request) {
@@ -659,6 +739,329 @@ func (s *Server) policyCatalogImport(w http.ResponseWriter, r *http.Request) {
 	}
 	s.recordAudit(r, "import", "policy catalog", catalog.ID, catalog.ID, "success", catalog.Revision)
 	redirect(w, r, "/policy-catalog", "Policy catalog imported.")
+}
+
+func (s *Server) policyPlatformNew(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	s.renderPolicyPlatformForm(w, r, catalog, management.PlatformDefinition{}, false, nil, "")
+}
+
+func (s *Server) policyPlatformCreate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	platform, validation := policyPlatformInput(r, "")
+	if _, exists := catalog.Platform(platform.Key); exists {
+		validation["key"] = "This platform name already exists."
+	}
+	if len(validation) > 0 {
+		s.renderPolicyPlatformForm(w, r, catalog, platform, false, validation, "")
+		return
+	}
+	catalog.Platforms = append(catalog.Platforms, platform)
+	slices.SortFunc(catalog.Platforms, func(a, b management.PlatformDefinition) int { return strings.Compare(a.DisplayName, b.DisplayName) })
+	if err := s.storeCatalogRevision(r, &catalog, "create", "platform", string(platform.Key), platform.DisplayName); err != nil {
+		s.renderPolicyPlatformForm(w, r, catalog, platform, false, nil, "Dappy could not store the platform.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Platform created.")
+}
+
+func (s *Server) policyPlatformEdit(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	platform, exists := catalog.Platform(management.Platform(r.PathValue("key")))
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPolicyPlatformForm(w, r, catalog, platform, true, nil, "")
+}
+
+func (s *Server) policyPlatformUpdate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	key := management.Platform(r.PathValue("key"))
+	index := slices.IndexFunc(catalog.Platforms, func(platform management.PlatformDefinition) bool { return platform.Key == key })
+	if index < 0 {
+		http.NotFound(w, r)
+		return
+	}
+	platform, validation := policyPlatformInput(r, key)
+	if len(validation) > 0 {
+		s.renderPolicyPlatformForm(w, r, catalog, platform, true, validation, "")
+		return
+	}
+	catalog.Platforms[index] = platform
+	if err := s.storeCatalogRevision(r, &catalog, "edit", "platform", string(key), platform.DisplayName); err != nil {
+		s.renderPolicyPlatformForm(w, r, catalog, platform, true, nil, "Dappy could not store the platform.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Platform updated.")
+}
+
+func (s *Server) policyPlatformDelete(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		redirect(w, r, "/policy-catalog", "Dappy could not read the policy catalog.")
+		return
+	}
+	key := management.Platform(r.PathValue("key"))
+	platform, exists := catalog.Platform(key)
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	for _, setting := range catalog.Settings {
+		if slices.ContainsFunc(setting.Mappings, func(mapping management.PlatformMapping) bool { return mapping.Platform == key }) {
+			redirect(w, r, "/policy-catalog", "Remove this platform from all setting mappings first.")
+			return
+		}
+	}
+	catalog.Platforms = slices.DeleteFunc(catalog.Platforms, func(item management.PlatformDefinition) bool { return item.Key == key })
+	if err := s.storeCatalogRevision(r, &catalog, "delete", "platform", string(key), platform.DisplayName); err != nil {
+		redirect(w, r, "/policy-catalog", "Dappy could not delete the platform.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Platform deleted.")
+}
+
+func (s *Server) renderPolicyPlatformForm(w http.ResponseWriter, r *http.Request, catalog management.Catalog, platform management.PlatformDefinition, editing bool, validation map[string]string, pageError string) {
+	s.render(w, r, "policy-platform-form.html", pageData{Title: "Policy platform", Section: "policies", Catalog: catalog, PlatformDefinition: platform, Editing: editing, Errors: validation, PageError: pageError})
+}
+
+func policyPlatformInput(r *http.Request, existingKey management.Platform) (management.PlatformDefinition, map[string]string) {
+	key := existingKey
+	if key == "" {
+		key = management.Platform(strings.ToLower(strings.TrimSpace(r.FormValue("key"))))
+	}
+	platform := management.PlatformDefinition{Key: key, DisplayName: strings.TrimSpace(r.FormValue("display_name"))}
+	validation := map[string]string{}
+	if !validCatalogKey(string(platform.Key)) || len(platform.Key) > 64 {
+		validation["key"] = "Use 1 to 64 lowercase letters, numbers, dots, dashes, or underscores."
+	}
+	if platform.DisplayName == "" || len(platform.DisplayName) > 100 {
+		validation["display_name"] = "Enter a display name with 1 to 100 characters."
+	}
+	return platform, validation
+}
+
+func (s *Server) policySettingNew(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	s.renderPolicySettingForm(w, r, catalog, management.SettingDefinition{ValueType: management.ValueString}, false, nil, "")
+}
+
+func (s *Server) policySettingCreate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	setting, validation := policySettingInput(r, catalog, "")
+	if _, exists := catalog.Definition(setting.Key); exists {
+		validation["key"] = "This setting name already exists."
+	}
+	if len(validation) > 0 {
+		s.renderPolicySettingForm(w, r, catalog, setting, false, validation, "")
+		return
+	}
+	catalog.Settings = append(catalog.Settings, setting)
+	slices.SortFunc(catalog.Settings, func(a, b management.SettingDefinition) int { return strings.Compare(a.Label, b.Label) })
+	if err := s.storeCatalogRevision(r, &catalog, "create", "policy setting", string(setting.Key), setting.Label); err != nil {
+		s.renderPolicySettingForm(w, r, catalog, setting, false, nil, "Dappy could not store the setting.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Setting created.")
+}
+
+func (s *Server) policySettingEdit(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	setting, exists := catalog.Definition(management.SettingKey(r.PathValue("key")))
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPolicySettingForm(w, r, catalog, setting, true, nil, "")
+}
+
+func (s *Server) policySettingUpdate(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		http.Error(w, "Dappy could not read the policy catalog.", http.StatusInternalServerError)
+		return
+	}
+	key := management.SettingKey(r.PathValue("key"))
+	index := slices.IndexFunc(catalog.Settings, func(setting management.SettingDefinition) bool { return setting.Key == key })
+	if index < 0 {
+		http.NotFound(w, r)
+		return
+	}
+	setting, validation := policySettingInput(r, catalog, key)
+	if len(validation) > 0 {
+		s.renderPolicySettingForm(w, r, catalog, setting, true, validation, "")
+		return
+	}
+	catalog.Settings[index] = setting
+	if err := s.storeCatalogRevision(r, &catalog, "edit", "policy setting", string(key), setting.Label); err != nil {
+		s.renderPolicySettingForm(w, r, catalog, setting, true, nil, "Dappy could not store the setting.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Setting updated.")
+}
+
+func (s *Server) policySettingDelete(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	if err != nil {
+		redirect(w, r, "/policy-catalog", "Dappy could not read the policy catalog.")
+		return
+	}
+	key := management.SettingKey(r.PathValue("key"))
+	setting, exists := catalog.Definition(key)
+	if !exists {
+		http.NotFound(w, r)
+		return
+	}
+	catalog.Settings = slices.DeleteFunc(catalog.Settings, func(item management.SettingDefinition) bool { return item.Key == key })
+	if err := s.storeCatalogRevision(r, &catalog, "delete", "policy setting", string(key), setting.Label); err != nil {
+		redirect(w, r, "/policy-catalog", "Dappy could not delete the setting.")
+		return
+	}
+	redirect(w, r, "/policy-catalog", "Setting deleted. Existing policy revisions keep their stored values.")
+}
+
+func (s *Server) renderPolicySettingForm(w http.ResponseWriter, r *http.Request, catalog management.Catalog, setting management.SettingDefinition, editing bool, validation map[string]string, pageError string) {
+	s.render(w, r, "policy-setting-form.html", pageData{Title: "Policy setting", Section: "policies", Catalog: catalog, SettingDefinition: setting, ValueTypes: management.ValueTypes(), Editing: editing, Errors: validation, PageError: pageError})
+}
+
+func policySettingInput(r *http.Request, catalog management.Catalog, existingKey management.SettingKey) (management.SettingDefinition, map[string]string) {
+	key := existingKey
+	if key == "" {
+		key = management.SettingKey(strings.ToLower(strings.TrimSpace(r.FormValue("key"))))
+	}
+	setting := management.SettingDefinition{
+		Key:         key,
+		Label:       strings.TrimSpace(r.FormValue("display_name")),
+		Description: strings.TrimSpace(r.FormValue("description")),
+		ValueType:   management.ValueType(r.FormValue("value_type")),
+		Multiple:    r.FormValue("multiple") == "true",
+	}
+	validation := map[string]string{}
+	if !validCatalogKey(string(setting.Key)) {
+		validation["key"] = "Use 1 to 100 lowercase letters, numbers, dots, dashes, or underscores."
+	}
+	if setting.Label == "" || len(setting.Label) > 160 {
+		validation["display_name"] = "Enter a display name with 1 to 160 characters."
+	}
+	if !slices.Contains(management.ValueTypes(), setting.ValueType) {
+		validation["value_type"] = "Select a valid value type."
+	}
+	setting.AllowedValues = splitLines(r.FormValue("allowed_values"))
+	if hasDuplicate(setting.AllowedValues) {
+		validation["allowed_values"] = "Each allowed value must be unique."
+	}
+	for _, platform := range catalog.Platforms {
+		prefix := "mapping." + string(platform.Key) + "."
+		target := strings.TrimSpace(r.FormValue(prefix + "target"))
+		minimumOS := strings.TrimSpace(r.FormValue(prefix + "minimum_os"))
+		valueMap, err := parseValueMap(r.FormValue(prefix + "value_map"))
+		if err != nil {
+			validation[prefix+"value_map"] = err.Error()
+		}
+		if target == "" {
+			if minimumOS != "" || len(valueMap) > 0 {
+				validation[prefix+"target"] = "Enter a target before other mapping values."
+			}
+			continue
+		}
+		setting.Mappings = append(setting.Mappings, management.PlatformMapping{Platform: platform.Key, Target: target, MinimumOS: minimumOS, ValueMap: valueMap})
+	}
+	return setting, validation
+}
+
+func (s *Server) storeCatalogRevision(r *http.Request, catalog *management.Catalog, action, targetType, targetID, targetName string) error {
+	now := time.Now().UTC()
+	catalog.Revision = now.Format("20060102T150405.000000000Z")
+	catalog.GeneratedAt = now
+	catalog.Source = management.CatalogSource{Name: "Dappy administrator", Version: catalog.Revision}
+	if err := s.operationalStore.PutCatalog(r.Context(), *catalog); err != nil {
+		return err
+	}
+	s.recordAudit(r, action, targetType, targetID, targetName, "success", "catalog revision "+catalog.Revision)
+	return nil
+}
+
+func validCatalogKey(value string) bool {
+	if len(value) < 1 || len(value) > 100 {
+		return false
+	}
+	for _, character := range value {
+		if (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') || character == '.' || character == '-' || character == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func splitLines(value string) []string {
+	values := []string{}
+	for _, line := range strings.FieldsFunc(value, func(character rune) bool { return character == '\n' || character == '\r' }) {
+		if line = strings.TrimSpace(line); line != "" {
+			values = append(values, line)
+		}
+	}
+	return values
+}
+
+func hasDuplicate(values []string) bool {
+	seen := map[string]bool{}
+	for _, value := range values {
+		if seen[value] {
+			return true
+		}
+		seen[value] = true
+	}
+	return false
+}
+
+func parseValueMap(value string) (map[string]string, error) {
+	result := map[string]string{}
+	for _, line := range splitLines(value) {
+		left, right, found := strings.Cut(line, "=")
+		left, right = strings.TrimSpace(left), strings.TrimSpace(right)
+		if !found || left == "" || right == "" {
+			return result, errors.New("Use one source=target pair per line.")
+		}
+		if _, exists := result[left]; exists {
+			return result, errors.New("Each source value must be unique.")
+		}
+		result[left] = right
+	}
+	return result, nil
 }
 
 func (s *Server) managedRoots(w http.ResponseWriter, r *http.Request) {

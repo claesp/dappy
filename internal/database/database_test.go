@@ -51,6 +51,33 @@ func TestSQLiteManagedRootsAndPolicyRevisions(t *testing.T) {
 	}
 }
 
+func TestSQLiteStoresListPolicyValues(t *testing.T) {
+	db, err := OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	values := []string{"org.example.auth", "org.example.vpn"}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{
+		Policy:   management.Policy{ID: "applications", Name: "Applications", RootDN: root.BaseDN, Scope: management.ScopeRoot, ScopeDN: root.BaseDN, Settings: []management.Setting{management.NewSetting(management.SettingRequiredApp, values, true)}},
+		Revision: 1, RootID: root.ID, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	revisions, err := db.PolicyRevisions(t.Context(), "applications")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := revisions[0].Policy.Settings[0].ValuesList()
+	if len(got) != 2 || got[0] != values[0] || got[1] != values[1] {
+		t.Fatalf("stored values = %q, want %q", got, values)
+	}
+}
+
 func TestSQLiteOperationalRepositories(t *testing.T) {
 	db, err := OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
 	if err != nil {

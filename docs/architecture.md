@@ -9,7 +9,7 @@ Browser
   -> Go HTTP handler
   -> directory.Store
   -> verified LDAPS Bind, search, or update
-  -> OpenLDAP
+  -> directory server
   -> schema-aware HTML template
   -> Browser
 ```
@@ -28,13 +28,13 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 ## Schema boundary
 
-OpenLDAP is the source of truth for fields and entry types. Dappy reads the subschema location from the root server entry. It then reads object classes, attribute types, naming rules, content rules, and placement rules.
+The directory server is the source of truth for fields and entry types. Dappy reads the subschema location from the root server entry. It then reads object classes, attribute types, naming rules, content rules, and placement rules.
 
 The generic editor resolves class inheritance. It combines required and optional fields from every selected structural and auxiliary class. It includes existing fields even when a class definition does not list them. This prevents data loss for local extensions.
 
-Dappy applies the optional rules when the server publishes them. A server can omit these rule sets. Dappy then uses the object class definitions and lets OpenLDAP perform final validation.
+Dappy applies the optional rules when the server publishes them. A server can omit these rule sets. Dappy then uses the object class definitions and lets directory server perform final validation.
 
-Dappy does not decode an unknown binary syntax. It keeps that field read-only. OpenLDAP performs final validation for server-specific constraints.
+Dappy does not decode an unknown binary syntax. It keeps that field read-only. The server performs final validation for server-specific constraints.
 
 ## Security boundary
 

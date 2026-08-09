@@ -4,7 +4,7 @@ Last update: 2026-08-09
 
 ## Release state
 
-Dappy connects to the included OpenLDAP service. An administrator must sign in with an OpenLDAP administrator account. Dappy reads entries and schema information from the live server. People and computer changes now update OpenLDAP.
+Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and computer changes update the directory database.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
@@ -14,7 +14,7 @@ The release is suitable for local development and interface review. The containe
 
 Dappy does not use one fixed LDAP schema as its main data model. It reads `objectClasses`, `attributeTypes`, `nameForms`, `dITContentRules`, and `dITStructureRules` from the subschema entry reported by the server. It resolves inherited required and optional fields. The generic directory editor uses those results.
 
-The three DIT rule sets are optional. The included OpenLDAP server does not publish them. Dappy uses them when another server supplies them. Synthetic tests cover their parsing and form restrictions. OpenLDAP remains the final validator.
+The three DIT rule sets are optional. The included server does not publish them. Dappy uses them when another server supplies them. Synthetic tests cover their parsing and form restrictions. The server remains the final validator.
 
 Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
@@ -42,6 +42,12 @@ The authenticated identity includes the encoded LDAP entry ID. The sidebar profi
 
 The directory indicator performs a live LDAP read. It links to a protected status page with Root DSE values, directory-base values, connection metadata, and schema counts. Dappy uses a reported vendor name, organization, or domain component as the display name. A failed read changes the indicator to **Offline**. Password attributes are not displayed.
 
+### Interface language and visual direction
+
+The interface describes the system as a **directory**, **server**, or **database**. It does not expose the development server product name. Protocol and schema names remain visible only when they help an administrator understand exact server data.
+
+The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for computers, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
+
 ### TLS
 
 The development container path uses HTTPS on port 8443 and LDAPS on port 1636. Dappy verifies the LDAP server name and certificate chain. The Go clients and servers require TLS 1.2 or later.
@@ -54,7 +60,7 @@ Dappy uses a configured bind account for directory reads and writes after login.
 
 ### Scale test data
 
-The OpenLDAP development image generates 1,008 people and 1,008 paired computers. It places them below 824 organizational units in parallel seven-level People and Computers hierarchies. The generator is deterministic and adds no application dependency. The imported directory has 1,010 people, 1,009 computers, and 826 organizational units after the small base dataset is included.
+The development server image generates 1,008 people and 1,008 paired computers. It places them below 824 organizational units in parallel seven-level People and Computers hierarchies. The generator is deterministic and adds no application dependency. The imported directory has 1,010 people, 1,009 computers, and 826 organizational units after the small base dataset is included.
 
 The scale dataset exposed the need for bounded entry tables. People, Computers, Directory, and Structure now request 50 entries at a time through the LDAP paged-results control. The Structure page is still a flat list and must not be the final hierarchy design for a large installation.
 
@@ -62,7 +68,7 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 
 ## Completed
 
-- Live OpenLDAP connection and schema discovery
+- Live directory server connection and schema discovery
 - Administrator login and logout
 - Clickable administrator LDAP entry
 - Live Root DSE and directory server status page
@@ -72,7 +78,7 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - Inherited schema field resolution
 - Optional naming, content, and placement rule handling
 - Protection for server-controlled and unsupported binary fields
-- Focused people and computer workflows backed by OpenLDAP
+- Focused people and computer workflows backed by directory server
 - Focused organizational unit, organization, and domain workflow
 - Container health and live integration tests
 - Local development PKI, HTTPS, and verified LDAPS
@@ -87,14 +93,15 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - The generic editor does not rename an existing distinguished name.
 - Binary field values are read-only until a safe editor exists for their syntax.
 - Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
-- The development OpenLDAP image is old and must be replaced or reviewed before production use.
+- The development server image is old and must be replaced or reviewed before production use.
 - The Structure page does not yet present organizational units as a tree.
 
 ## Next work
 
-1. Design a scalable organizational tree with bounded LDAP queries.
-2. Add entry rename and move operations.
-3. Add role rules for delegated administrators.
-4. Add persistent sessions and audit records.
-5. Add a production certificate and secret deployment design.
-6. Add safe editors for selected binary and time syntaxes.
+1. Design a scalable organizational tree with bounded LDAP queries and the new entity colors.
+2. Run an accessibility review for color contrast, focus state, keyboard use, and small screens.
+3. Add entry rename and move operations.
+4. Add role rules for delegated administrators.
+5. Add persistent sessions and audit records.
+6. Add a production certificate and secret deployment design.
+7. Add safe editors for selected binary and time syntaxes.

@@ -40,7 +40,7 @@ Use **Directory** to browse all entries below the configured base. Use **Add ent
 
 Naming rules can require one or more fields in an entry name. Content rules can add or block fields and auxiliary entry types. Placement rules can limit the parent of an entry. Dappy applies these rules when the server publishes them.
 
-An LDAP server does not have to publish these optional rule sets. If a rule set is absent, Dappy uses the available object class rules. OpenLDAP remains the final validator for server-specific rules. If it rejects a change, Dappy keeps the form values and shows a short error.
+An LDAP server does not have to publish these optional rule sets. If a rule set is absent, Dappy uses the available object class rules. The server remains the final validator for server-specific rules. If it rejects a change, Dappy keeps the form values and shows a short error.
 
 ## Standards used
 

@@ -1,6 +1,6 @@
 {{define "user-form.html"}}{{template "top" .}}
 <div class="breadcrumbs"><a href="/users">People</a><span>›</span><span>{{if .Editing}}Edit person{{else}}Add person{{end}}</span></div>
-<div class="form-heading"><p class="eyebrow">Linux account</p><h1>{{if .Editing}}Edit {{.User.DisplayName}}{{else}}Add a person{{end}}</h1><p>These fields come from the person and Linux account types supported by OpenLDAP.</p></div>
+<div class="form-heading"><p class="eyebrow">Linux account</p><h1>{{if .Editing}}Edit {{.User.DisplayName}}{{else}}Add a person{{end}}</h1><p>These fields come from the person and Linux account types supported by the server.</p></div>
 {{if .PageError}}<div class="form-error form-wide">{{.PageError}}</div>{{end}}
 <form class="form-card" method="post" action="{{if .Editing}}/users/{{.User.ID}}{{else}}/users{{end}}"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
 <fieldset><legend>Identity</legend><p>The main details used to identify this person.</p><div class="form-grid">
@@ -19,5 +19,5 @@
 <label>Home folder<input name="home_folder" value="{{.User.HomeFolder}}" required placeholder="/home/username">{{with index .Errors "home_folder"}}<span class="error">{{.}}</span>{{end}}</label><label>Login shell<input name="login_shell" value="{{.User.LoginShell}}" required placeholder="/bin/bash">{{with index .Errors "login_shell"}}<span class="error">{{.}}</span>{{end}}</label>
 </div></fieldset>{{end}}
 <div class="form-actions"><a class="button secondary" href="{{if .Editing}}/users/{{.User.ID}}{{else}}/users{{end}}">Cancel</a><button class="button primary">{{if .Editing}}Save changes{{else}}Create person{{end}}</button></div></form>
-{{if .Editing}}<form class="danger-zone" method="post" action="/users/{{.User.ID}}/delete"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><div><strong>Delete this person</strong><p>This removes the account from OpenLDAP.</p></div><button class="button danger">Delete person</button></form>{{end}}
+{{if .Editing}}<form class="danger-zone" method="post" action="/users/{{.User.ID}}/delete"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><div><strong>Delete this person</strong><p>This removes the account from the directory.</p></div><button class="button danger">Delete person</button></form>{{end}}
 {{template "bottom" .}}{{end}}

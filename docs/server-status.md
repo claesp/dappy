@@ -34,4 +34,4 @@ Root DSE values can include supported LDAP versions, controls, extensions, SASL 
 
 ## Administrator entry
 
-Select the administrator profile at the lower left to open its normal directory entry page. The development bootstrap stores `cn=admin,dc=example,dc=test` as an `organizationalRole` entry. OpenLDAP still controls its administrator password through the Root DN configuration.
+Select the administrator profile at the lower left to open its normal directory entry page. The development bootstrap stores `cn=admin,dc=example,dc=test` as an `organizationalRole` entry. The server still controls its administrator password through the Root DN configuration.

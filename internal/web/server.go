@@ -249,7 +249,7 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.store.CreateUser(v)
 	if err != nil {
-		s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), PageError: "OpenLDAP rejected the new person: " + friendlyLDAPError(err)})
+		s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), PageError: "The server rejected the new person: " + friendlyLDAPError(err)})
 		return
 	}
 	redirect(w, r, "/users/"+u.ID, "Person created.")
@@ -331,7 +331,7 @@ func (s *Server) computerCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := s.store.CreateComputer(v)
 	if err != nil {
-		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), PageError: "OpenLDAP rejected the new computer: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
+		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), PageError: "The server rejected the new computer: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
 		return
 	}
 	redirect(w, r, "/computers/"+c.ID, "Computer created.")
@@ -502,7 +502,7 @@ func (s *Server) directoryCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, err := s.store.CreateEntry(strings.TrimSpace(r.FormValue("parent_dn")), classes, r.FormValue("naming_attribute"), values)
 	if err != nil {
-		data.PageError = "OpenLDAP rejected the new entry: " + friendlyLDAPError(err)
+		data.PageError = "The server rejected the new entry: " + friendlyLDAPError(err)
 		s.render(w, r, "entry-form.html", data)
 		return
 	}
@@ -533,7 +533,7 @@ func (s *Server) directoryUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	entry, err := s.store.UpdateEntry(id, values)
 	if err != nil {
-		data.PageError = "OpenLDAP rejected the changes: " + friendlyLDAPError(err)
+		data.PageError = "The server rejected the changes: " + friendlyLDAPError(err)
 		s.render(w, r, "entry-form.html", data)
 		return
 	}

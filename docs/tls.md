@@ -5,7 +5,7 @@
 Dappy uses TLS for both network connections:
 
 - Your browser connects to Dappy with HTTPS.
-- Dappy connects to OpenLDAP with LDAPS.
+- Dappy connects to a directory server with LDAPS.
 
 The local certificate authority is for development only. Do not use its keys in production.
 
@@ -21,7 +21,7 @@ The script creates these certificates under `deploy/tls`:
 
 - A root CA certificate that is valid for 10 years.
 - An intermediate CA certificate that is valid for 10 years.
-- An OpenLDAP server certificate that is valid for 825 days.
+- A directory server certificate that is valid for 825 days.
 - A Dappy server certificate that is valid for 825 days.
 
 The intermediate CA signs both server certificates. The script includes names for the local containers and `localhost`.
@@ -105,7 +105,7 @@ Verify HTTPS with the project CA file:
 curl --cacert deploy/tls/ca/root-ca.crt https://localhost:8443/healthz
 ```
 
-Verify the OpenLDAP certificate:
+Verify the directory server certificate:
 
 ```sh
 openssl s_client \

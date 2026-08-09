@@ -9,7 +9,7 @@ Dappy paginates every page that shows LDAP entries in a table:
 - Directory
 - Structure
 
-Each page requests at most 50 entries from OpenLDAP. The browser receives only the current page. Previous and Next are normal links. No JavaScript is used.
+Each page requests at most 50 entries from directory server. The browser receives only the current page. Previous and Next are normal links. No JavaScript is used.
 
 ## LDAP paging
 

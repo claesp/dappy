@@ -1,8 +1,8 @@
 # Dappy
 
-Dappy is a web application for OpenLDAP user and Linux computer management. It uses server-rendered HTML and does not use JavaScript.
+Dappy is a web application for directory user and Linux computer management. It uses server-rendered HTML and does not use JavaScript.
 
-The current release connects to OpenLDAP. It reads the server schema and builds a directory browser and editor from that schema. It also gives focused views for people and computers when the server supports compatible entry types.
+The current release connects to a directory server. It reads the server schema and builds a directory browser and editor from that schema. It also gives focused views for people and computers when the server supports compatible entry types.
 
 ## Current features
 
@@ -14,16 +14,16 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - Focused management for organizational units, organizations, and domains
 - Responsive and accessible server-rendered interface
 - Input validation and basic HTTP security headers
-- OpenLDAP administrator sign-in
+- Directory administrator sign-in
 - Clickable administrator entry and live LDAP server status
 - Secure server-side sessions and form protection
 - Live schema discovery and a generic entry editor
 - Naming, content, and placement rules when the LDAP server publishes them
 - Friendly labels for well-known LDAP fields
 - Consistent display of known directory acronyms such as LDAP, DSE, RFC, IP, NIS, and PKI
-- HTTPS for the web interface and verified LDAPS for OpenLDAP
+- HTTPS for the web interface and verified LDAPS for the directory server
 - Unit and HTTP tests
-- Application and OpenLDAP container definitions
+- Application and directory server container definitions
 - A repeatable scale dataset with more than 1,000 people and matching computers
 
 ## Run locally
@@ -56,7 +56,7 @@ Install the local root CA as described in the [TLS guide](docs/tls.md). Then sta
 make container-up
 ```
 
-This starts Dappy at `https://localhost:8443`. It starts OpenLDAP with LDAPS on port `1636`. Sign in with administrator name `admin` and password `development-only`.
+This starts Dappy at `https://localhost:8443`. It starts the directory server with LDAPS on port `1636`. Sign in with administrator name `admin` and password `development-only`.
 
 Stop the services:
 
@@ -68,7 +68,7 @@ make container-down
 
 - [Architecture](docs/architecture.md)
 - [Development guide](docs/development.md)
-- [OpenLDAP development service](docs/openldap.md)
+- [Directory server development service](docs/directory-server.md)
 - [Schema-aware interface](docs/schema-discovery.md)
 - [Local TLS certificates](docs/tls.md)
 - [Server status and administrator entry](docs/server-status.md)

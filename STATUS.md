@@ -48,6 +48,8 @@ The status page uses `vendorName` and `vendorVersion` only when the root server 
 
 The interface describes the system as a **directory**, **server**, or **database**. It does not expose the development server product name. Protocol and schema names remain visible only when they help an administrator understand exact server data.
 
+The official project title is **Dappy**. The official byline is **LDAP Directory Manager. Made in Sweden.** The byline appears on the sign-in page and in the README. It is not repeated throughout the application.
+
 The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for computers, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
 
 The Dappy brand mark is an original curved SVG. Nordic coast, sail, sea, and carved-loop forms create an abstract letter **D**. A white-to-grey gradient suggests silver and winter light. Purple is the only accent color. The mark avoids straight directory-tree lines and human-like symmetry. See `docs/logo.md`.

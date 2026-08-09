@@ -1,5 +1,7 @@
 # Dappy
 
+*LDAP Directory Manager. Made in Sweden.*
+
 Dappy is a web application for directory user and Linux computer management. It uses server-rendered HTML and does not use JavaScript.
 
 The current release connects to a directory server. It reads the server schema and builds a directory browser and editor from that schema. It also gives focused views for people and computers when the server supports compatible entry types.

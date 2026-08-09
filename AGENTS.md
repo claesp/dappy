@@ -1,5 +1,11 @@
 # Repository agent instructions
 
+## Product identity
+
+- The project title is **Dappy**.
+- The official byline is **LDAP Directory Manager. Made in Sweden.**
+- Use the byline only in selected brand contexts. Do not repeat it on every page.
+
 ## Shell safety
 
 - The default interactive shell for this repository is Zsh.

@@ -26,6 +26,14 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 `internal/web` owns routes, validation, templates, and static files.
 
+`internal/mdm` owns root-aware mobile policy inheritance and platform translation. It does not connect to a device management provider.
+
+## Mobile device management boundary
+
+LDAP supplies People, Devices, ownership, groups, and hierarchy. Mobile management policies and operational state will use a separate database. Policies name a managed directory root. The resolver selects the most specific matching root and does not combine policies from different roots.
+
+Apple and Android use separate adapters. The first adapters produce previews only. See `docs/mobile-device-management.md`.
+
 ## Schema boundary
 
 The directory server is the source of truth for fields and entry types. Dappy reads the subschema location from the root server entry. It then reads object classes, attribute types, naming rules, content rules, and placement rules.

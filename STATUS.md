@@ -6,6 +6,8 @@ Last update: 2026-08-09
 
 Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
+Dappy now has a mobile device management foundation. It resolves policies across explicit managed directory roots and previews Apple and Android translations. Each Device has a read-only Management policy page. The policies and adapters use preview data. Dappy does not enroll or control mobile devices yet. See [Mobile device management](docs/mobile-device-management.md).
+
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
 ## Main decisions

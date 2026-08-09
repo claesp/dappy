@@ -22,6 +22,21 @@ type identifiedStore struct {
 
 type dashboardStore struct{ *directory.MemoryStore }
 
+type policyStore struct {
+	*directory.MemoryStore
+	device directory.Computer
+}
+
+func (s policyStore) Computer(id string) (directory.Computer, bool) {
+	return s.device, id == s.device.ID
+}
+
+func (s policyStore) Schema() directory.SchemaInfo {
+	info := s.MemoryStore.Schema()
+	info.BaseDN = "dc=example,dc=test"
+	return info
+}
+
 func (s dashboardStore) Computers(query, status string) []directory.Computer {
 	devices := s.MemoryStore.Computers(query, status)
 	return append(devices,
@@ -52,7 +67,7 @@ func testServer(t *testing.T) *Server {
 
 func TestPagesRender(t *testing.T) {
 	s := testServer(t)
-	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/new", "/structure", "/directory/admin", "/server-status", "/healthz"} {
+	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/c-201/policy", "/computers/new", "/structure", "/directory/admin", "/server-status", "/healthz"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()
@@ -61,6 +76,28 @@ func TestPagesRender(t *testing.T) {
 				t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestDeviceManagementPolicyPreview(t *testing.T) {
+	device := directory.Computer{
+		ID:    "c-201",
+		DN:    "cn=phone-1,ou=Mobile,dc=example,dc=test",
+		Name:  "phone-1",
+		Owner: "uid=alex,ou=People,dc=example,dc=test",
+	}
+	store := policyStore{MemoryStore: directory.NewMemoryStore(), device: device}
+	s, err := New(store, WithAuthenticationDisabled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/computers/c-201/policy", nil))
+	body := rec.Body.String()
+	for _, expected := range []string{"Effective policy", "Directory baseline", "Device location policy", "Apple preview", "Android preview"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("policy preview does not contain %q; body = %s", expected, body)
+		}
 	}
 }
 

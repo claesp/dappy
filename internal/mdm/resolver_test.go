@@ -1,0 +1,60 @@
+package mdm
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestResolveUsesTheMatchingRootAndPrecedence(t *testing.T) {
+	device := Device{
+		ID:      "phone-1",
+		DN:      "cn=phone-1,ou=Mobile,ou=Engineering,dc=example,dc=test",
+		OwnerDN: "uid=alex,ou=People,dc=example,dc=test",
+		Groups:  []string{"field-team"},
+	}
+	policies := []Policy{
+		{ID: "other-root", Name: "Other root", RootDN: "dc=other,dc=test", Scope: ScopeRoot, ScopeDN: "dc=other,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "other"}}},
+		{ID: "root", Name: "Directory baseline", RootDN: "dc=example,dc=test", Scope: ScopeRoot, ScopeDN: "dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "required"}, {Key: SettingEncryption, Value: "required"}}},
+		{ID: "engineering", Name: "Engineering", RootDN: "dc=example,dc=test", Scope: ScopeContainer, ScopeDN: "ou=Engineering,dc=example,dc=test", Settings: []Setting{{Key: SettingMinimumOSVersion, Value: "17.0"}}},
+		{ID: "mobile", Name: "Mobile", RootDN: "dc=example,dc=test", Scope: ScopeContainer, ScopeDN: "ou=Mobile,ou=Engineering,dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "strong"}}},
+		{ID: "group", Name: "Field team", RootDN: "dc=example,dc=test", Scope: ScopeGroup, ScopeID: "field-team", Settings: []Setting{{Key: SettingBlockScreenshots, Value: "true"}}},
+		{ID: "person", Name: "Alex", RootDN: "dc=example,dc=test", Scope: ScopePerson, ScopeDN: device.OwnerDN, Settings: []Setting{{Key: SettingRequiredApp, Value: "org.example.auth"}}},
+		{ID: "device", Name: "Phone exception", RootDN: "dc=example,dc=test", Scope: ScopeDevice, ScopeDN: device.DN, Settings: []Setting{{Key: SettingPasscode, Value: "very strong"}}},
+	}
+
+	effective, err := Resolve([]string{"dc=example,dc=test", "dc=other,dc=test"}, device, policies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective.RootDN != "dc=example,dc=test" || len(effective.Settings) != 5 {
+		t.Fatalf("effective policy = %#v", effective)
+	}
+	for _, setting := range effective.Settings {
+		if setting.Key == SettingPasscode && (setting.Value != "very strong" || setting.Policy != "Phone exception") {
+			t.Fatalf("passcode setting = %#v", setting)
+		}
+	}
+}
+
+func TestResolveSelectsTheMostSpecificManagedRoot(t *testing.T) {
+	device := Device{ID: "phone-1", DN: "cn=phone-1,ou=Sweden,dc=example,dc=test"}
+	policies := []Policy{
+		{ID: "global", Name: "Global", RootDN: "dc=example,dc=test", Scope: ScopeRoot, ScopeDN: "dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "global"}}},
+		{ID: "sweden", Name: "Sweden", RootDN: "ou=Sweden,dc=example,dc=test", Scope: ScopeRoot, ScopeDN: "ou=Sweden,dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "sweden"}}},
+	}
+
+	effective, err := Resolve([]string{"dc=example,dc=test", "ou=Sweden,dc=example,dc=test"}, device, policies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if effective.RootDN != "ou=Sweden,dc=example,dc=test" || effective.Settings[0].Value != "sweden" {
+		t.Fatalf("effective policy = %#v", effective)
+	}
+}
+
+func TestResolveRejectsADeviceOutsideManagedRoots(t *testing.T) {
+	_, err := Resolve([]string{"dc=example,dc=test"}, Device{DN: "cn=phone,dc=other,dc=test"}, nil)
+	if !errors.Is(err, ErrOutsideManagedRoots) {
+		t.Fatalf("error = %v, want ErrOutsideManagedRoots", err)
+	}
+}

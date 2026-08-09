@@ -16,6 +16,7 @@ import (
 
 	"dappy/internal/auth"
 	"dappy/internal/directory"
+	"dappy/internal/mdm"
 
 	"github.com/go-ldap/ldap/v3"
 )
@@ -56,6 +57,8 @@ type pageData struct {
 	StructureActions                     []structureAction
 	Pagination                           pagination
 	PageError                            string
+	MDMPolicy                            mdm.EffectivePolicy
+	AppleMDM, AndroidMDM                 mdm.Translation
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
@@ -123,6 +126,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /computers/new", s.computerNew)
 	s.mux.HandleFunc("POST /computers", s.computerCreate)
 	s.mux.HandleFunc("GET /computers/{id}", s.computerDetail)
+	s.mux.HandleFunc("GET /computers/{id}/policy", s.computerPolicy)
 	s.mux.HandleFunc("GET /computers/{id}/edit", s.computerEdit)
 	s.mux.HandleFunc("POST /computers/{id}", s.computerUpdate)
 	s.mux.HandleFunc("POST /computers/{id}/delete", s.computerDelete)
@@ -317,6 +321,67 @@ func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, "computer-detail.html", pageData{Title: v.Name, Section: "computers", Computer: v, Flash: r.URL.Query().Get("notice")})
+}
+
+func (s *Server) computerPolicy(w http.ResponseWriter, r *http.Request) {
+	device, ok := s.store.Computer(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	rootDN := s.store.Schema().BaseDN
+	policies := previewPolicies(rootDN, device)
+	effective, err := mdm.Resolve(
+		[]string{rootDN},
+		mdm.Device{ID: device.ID, DN: device.DN, OwnerDN: device.Owner},
+		policies,
+	)
+	data := pageData{Title: "Management policy for " + device.Name, Section: "computers", Computer: device}
+	if err != nil {
+		data.PageError = "Dappy could not calculate a management policy for this device."
+	} else {
+		data.MDMPolicy = effective
+		data.AppleMDM = mdm.Simulate(effective, mdm.PlatformApple)
+		data.AndroidMDM = mdm.Simulate(effective, mdm.PlatformAndroid)
+	}
+	s.render(w, r, "computer-policy.html", data)
+}
+
+func previewPolicies(rootDN string, device directory.Computer) []mdm.Policy {
+	policies := []mdm.Policy{
+		{
+			ID:      "directory-baseline",
+			Name:    "Directory baseline",
+			RootDN:  rootDN,
+			Scope:   mdm.ScopeRoot,
+			ScopeDN: rootDN,
+			Settings: []mdm.Setting{
+				{Key: mdm.SettingPasscode, Value: "required"},
+				{Key: mdm.SettingEncryption, Value: "required"},
+				{Key: mdm.SettingMinimumOSVersion, Value: "17.0"},
+			},
+		},
+		{
+			ID:       "device-preview",
+			Name:     "Device preview",
+			RootDN:   rootDN,
+			Scope:    mdm.ScopeDevice,
+			ScopeDN:  device.DN,
+			Settings: []mdm.Setting{{Key: mdm.SettingBlockScreenshots, Value: "true"}},
+		},
+	}
+	if comma := strings.Index(device.DN, ","); comma >= 0 {
+		containerDN := device.DN[comma+1:]
+		policies = append(policies, mdm.Policy{
+			ID:       "location-policy",
+			Name:     "Device location policy",
+			RootDN:   rootDN,
+			Scope:    mdm.ScopeContainer,
+			ScopeDN:  containerDN,
+			Settings: []mdm.Setting{{Key: mdm.SettingRequiredApp, Value: "org.example.authenticator"}},
+		})
+	}
+	return policies
 }
 func (s *Server) computerNew(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "computer-form.html", pageData{Title: "Add device", Section: "computers", Computer: directory.Computer{Status: directory.StatusActive}, Users: s.store.Users("", "")})

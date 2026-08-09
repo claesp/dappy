@@ -73,6 +73,7 @@ make container-down
 - [Architecture](docs/architecture.md)
 - [Development guide](docs/development.md)
 - [Directory server development service](docs/directory-server.md)
+- [Mobile device management foundation](docs/mobile-device-management.md)
 - [Logo design](docs/logo.md)
 - [Interface language](docs/interface-language.md)
 - [Schema-aware interface](docs/schema-discovery.md)

@@ -56,3 +56,15 @@ func TestServerAndAdministratorEntries(t *testing.T) {
 		t.Fatalf("administrator entry = %#v, error = %v", entry, err)
 	}
 }
+
+func TestMemoryPagination(t *testing.T) {
+	store := NewMemoryStore()
+	first, err := store.UserPage("", "", PageRequest{Size: 2})
+	if err != nil || len(first.Items) != 2 || len(first.NextCookie) == 0 {
+		t.Fatalf("first page = %#v, error = %v", first, err)
+	}
+	second, err := store.UserPage("", "", PageRequest{Size: 2, Cookie: first.NextCookie})
+	if err != nil || len(second.Items) != 2 || second.Items[0].ID == first.Items[0].ID {
+		t.Fatalf("second page = %#v, error = %v", second, err)
+	}
+}

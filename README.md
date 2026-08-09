@@ -8,6 +8,7 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 
 - Directory overview and health summary
 - Search and status filters for people and computers
+- Server-side pagination for every LDAP entry table
 - View, create, edit, and delete people
 - View, create, edit, and delete computers
 - Focused management for organizational units, organizations, and domains
@@ -71,6 +72,7 @@ make container-down
 - [Schema-aware interface](docs/schema-discovery.md)
 - [Local TLS certificates](docs/tls.md)
 - [Server status and administrator entry](docs/server-status.md)
+- [Entry table pagination](docs/pagination.md)
 - [Project decisions and status](STATUS.md)
 
 ## Safety notice

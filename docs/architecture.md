@@ -49,3 +49,7 @@ The container setup uses HTTPS for the browser connection and verified LDAPS for
 Dappy reads the Root DSE and the configured directory base for the server status page. It does not use a fixed Root DSE field list. The page can therefore show vendor-specific server capabilities. It omits password values.
 
 The sidebar performs the same live read before it renders. A successful read shows the detected server name and **Online**. A failed read shows **Directory server** and **Offline**.
+
+## Result paging
+
+People, Computers, Directory, and Structure use the LDAP paged-results control. Each request returns at most 50 entries. Dappy keeps LDAP paging cookies on one LDAP connection because some servers reject a cookie on a different connection. The browser receives an opaque Dappy cursor and normal Previous and Next links.

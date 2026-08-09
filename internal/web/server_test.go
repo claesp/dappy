@@ -64,6 +64,19 @@ func TestServerStatusShowsOffline(t *testing.T) {
 	}
 }
 
+func TestPaginationLinksPreserveSearchAndHistory(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/users?q=anita", nil)
+	first := paginationFor(request, []byte("next-cookie"), 50, 120)
+	if first.Page != 1 || first.PreviousURL != "" || first.NextURL == "" || !strings.Contains(first.NextURL, "q=anita") {
+		t.Fatalf("first pagination = %#v", first)
+	}
+	secondRequest := httptest.NewRequest(http.MethodGet, first.NextURL, nil)
+	second := paginationFor(secondRequest, []byte("last-cookie"), 50, 120)
+	if second.Page != 2 || second.PreviousURL != "/users?q=anita" || second.NextURL == "" {
+		t.Fatalf("second pagination = %#v", second)
+	}
+}
+
 func TestCreateUserValidation(t *testing.T) {
 	s := testServer(t)
 	req := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(url.Values{"first_name": {"Only"}, "status": {"active"}}.Encode()))

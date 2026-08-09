@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -221,6 +222,24 @@ func (s *LDAPStore) Users(query, status string) []User {
 	return users
 }
 
+func (s *LDAPStore) UserPage(query, status string, pageRequest PageRequest) (Page[User], error) {
+	filter := "(objectClass=inetOrgPerson)"
+	if q := strings.TrimSpace(query); q != "" {
+		q = ldap.EscapeFilter(q)
+		filter = fmt.Sprintf("(&(objectClass=inetOrgPerson)(|(cn=*%s*)(uid=*%s*)(mail=*%s*)(departmentNumber=*%s*)))", q, q, q, q)
+	}
+	result, nextCookie, total, err := s.pagedSearch(s.config.PeopleDN, filter, []string{"*", "createTimestamp"}, pageRequest)
+	if err != nil {
+		return Page[User]{}, err
+	}
+	users := make([]User, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		users = append(users, userFromLDAP(entry))
+	}
+	slices.SortFunc(users, func(a, b User) int { return strings.Compare(a.DisplayName, b.DisplayName) })
+	return Page[User]{Items: users, NextCookie: nextCookie, Total: total}, nil
+}
+
 func (s *LDAPStore) User(id string) (User, bool) {
 	dn, err := decodeID(id)
 	if err != nil {
@@ -329,6 +348,24 @@ func (s *LDAPStore) Computers(query, status string) []Computer {
 	return computers
 }
 
+func (s *LDAPStore) ComputerPage(query, status string, pageRequest PageRequest) (Page[Computer], error) {
+	filter := "(objectClass=device)"
+	if q := strings.TrimSpace(query); q != "" {
+		q = ldap.EscapeFilter(q)
+		filter = fmt.Sprintf("(&(objectClass=device)(|(cn=*%s*)(ipHostNumber=*%s*)(serialNumber=*%s*)(description=*%s*)))", q, q, q, q)
+	}
+	result, nextCookie, total, err := s.pagedSearch(s.config.ComputersDN, filter, []string{"*", "modifyTimestamp"}, pageRequest)
+	if err != nil {
+		return Page[Computer]{}, err
+	}
+	computers := make([]Computer, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		computers = append(computers, computerFromLDAP(entry))
+	}
+	slices.SortFunc(computers, func(a, b Computer) int { return strings.Compare(a.Name, b.Name) })
+	return Page[Computer]{Items: computers, NextCookie: nextCookie, Total: total}, nil
+}
+
 func (s *LDAPStore) Computer(id string) (Computer, bool) {
 	dn, err := decodeID(id)
 	if err != nil {
@@ -428,6 +465,79 @@ func (s *LDAPStore) Entries(query string) ([]DirectoryEntry, error) {
 	}
 	slices.SortFunc(entries, func(a, b DirectoryEntry) int { return strings.Compare(a.DN, b.DN) })
 	return entries, nil
+}
+
+func (s *LDAPStore) EntryPage(query string, classes []string, pageRequest PageRequest) (Page[DirectoryEntry], error) {
+	var classFilters []string
+	for _, class := range classes {
+		classFilters = append(classFilters, "(objectClass="+ldap.EscapeFilter(class)+")")
+	}
+	classFilter := "(objectClass=*)"
+	if len(classFilters) == 1 {
+		classFilter = classFilters[0]
+	} else if len(classFilters) > 1 {
+		classFilter = "(|" + strings.Join(classFilters, "") + ")"
+	}
+	filter := classFilter
+	if q := strings.TrimSpace(query); q != "" {
+		escaped := ldap.EscapeFilter(q)
+		searchFilter := fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(o=*%s*)(dc=*%s*)(description=*%s*))", escaped, escaped, escaped, escaped, escaped, escaped)
+		filter = "(&" + classFilter + searchFilter + ")"
+	}
+	result, nextCookie, total, err := s.pagedSearch(s.config.BaseDN, filter, []string{"*", "+"}, pageRequest)
+	if err != nil {
+		return Page[DirectoryEntry]{}, err
+	}
+	entries := make([]DirectoryEntry, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		entries = append(entries, s.directoryEntry(entry))
+	}
+	slices.SortFunc(entries, func(a, b DirectoryEntry) int { return strings.Compare(a.DN, b.DN) })
+	return Page[DirectoryEntry]{Items: entries, NextCookie: nextCookie, Total: total}, nil
+}
+
+func (s *LDAPStore) pagedSearch(baseDN, filter string, attributes []string, pageRequest PageRequest) (*ldap.SearchResult, []byte, int, error) {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return nil, nil, 0, err
+	}
+	defer conn.Close()
+	size := pageRequest.Size
+	if size == 0 {
+		size = 50
+	}
+	offset := 0
+	if len(pageRequest.Cookie) > 0 {
+		parsed, parseErr := strconv.Atoi(string(pageRequest.Cookie))
+		if parseErr == nil && parsed >= 0 && parsed <= 100000 && parsed%int(size) == 0 {
+			offset = parsed
+		}
+	}
+	control := ldap.NewControlPaging(size)
+	targetPage := offset / int(size)
+	for pageIndex := 0; ; pageIndex++ {
+		request := ldap.NewSearchRequest(baseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, filter, attributes, []ldap.Control{control})
+		result, searchErr := conn.Search(request)
+		if searchErr != nil {
+			return nil, nil, 0, searchErr
+		}
+		responseControl, _ := ldap.FindControl(result.Controls, ldap.ControlTypePaging).(*ldap.ControlPaging)
+		total := 0
+		if responseControl != nil {
+			total = int(responseControl.PagingSize)
+		}
+		if pageIndex == targetPage {
+			var nextCookie []byte
+			if responseControl != nil && len(responseControl.Cookie) > 0 {
+				nextCookie = []byte(strconv.Itoa(offset + int(size)))
+			}
+			return result, nextCookie, total, nil
+		}
+		if responseControl == nil || len(responseControl.Cookie) == 0 {
+			return &ldap.SearchResult{}, nil, total, nil
+		}
+		control.SetCookie(responseControl.Cookie)
+	}
 }
 
 func (s *LDAPStore) Entry(id string) (DirectoryEntry, error) {

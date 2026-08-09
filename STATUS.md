@@ -56,9 +56,9 @@ Dappy uses a configured bind account for directory reads and writes after login.
 
 The OpenLDAP development image generates 1,008 people and 1,008 paired computers. It places them below 824 organizational units in parallel seven-level People and Computers hierarchies. The generator is deterministic and adds no application dependency. The imported directory has 1,010 people, 1,009 computers, and 826 organizational units after the small base dataset is included.
 
-This dataset exposed the next interface work. People, computer, directory, and structure pages do not have pagination. The Structure page is also a flat list. These pages can create large HTML responses and must not be the final design for a large installation.
+The scale dataset exposed the need for bounded entry tables. People, Computers, Directory, and Structure now request 50 entries at a time through the LDAP paged-results control. The Structure page is still a flat list and must not be the final hierarchy design for a large installation.
 
-A local check with the full dataset returned about 621 KB for People, 669 KB for Computers, and 489 KB for Structure. All three pages worked, but each page rendered every matching entry. The Structure request took about 0.9 seconds on the development computer. These results confirm the need for bounded queries and progressive tree loading.
+LDAP paging cookies can be connection-specific. Dappy replays earlier pages on one short-lived connection and retains only the requested page. This bounds memory use but makes a late page cost more LDAP requests. Narrow tree searches will reduce that cost.
 
 ## Completed
 
@@ -77,6 +77,7 @@ A local check with the full dataset returned about 621 KB for People, 669 KB for
 - Container health and live integration tests
 - Local development PKI, HTTPS, and verified LDAPS
 - Deterministic large LDAP dataset with paired people and computers
+- Server-side pagination for all LDAP entry tables
 - Unit, HTTP, race, vet, and module-integrity checks
 
 ## Known limits
@@ -87,15 +88,13 @@ A local check with the full dataset returned about 621 KB for People, 669 KB for
 - Binary field values are read-only until a safe editor exists for their syntax.
 - Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
 - The development OpenLDAP image is old and must be replaced or reviewed before production use.
-- Large result pages do not have pagination or result limits.
 - The Structure page does not yet present organizational units as a tree.
 
 ## Next work
 
 1. Design a scalable organizational tree with bounded LDAP queries.
-2. Add pagination to large people, computer, and directory results.
-3. Add entry rename and move operations.
-4. Add role rules for delegated administrators.
-5. Add persistent sessions and audit records.
-6. Add a production certificate and secret deployment design.
-7. Add safe editors for selected binary and time syntaxes.
+2. Add entry rename and move operations.
+3. Add role rules for delegated administrators.
+4. Add persistent sessions and audit records.
+5. Add a production certificate and secret deployment design.
+6. Add safe editors for selected binary and time syntaxes.

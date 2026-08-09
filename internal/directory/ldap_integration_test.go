@@ -31,6 +31,14 @@ func TestLDAPStoreIntegration(t *testing.T) {
 	if err != nil || !serverInfo.Online || serverInfo.Name == "" || len(serverInfo.Sections) != 2 {
 		t.Fatalf("server information failed: %#v, %v", serverInfo, err)
 	}
+	firstPage, err := store.UserPage("", "", PageRequest{Size: 25})
+	if err != nil || len(firstPage.Items) != 25 || len(firstPage.NextCookie) == 0 {
+		t.Fatalf("first user page failed: %d items, %v", len(firstPage.Items), err)
+	}
+	secondPage, err := store.UserPage("", "", PageRequest{Size: 25, Cookie: firstPage.NextCookie})
+	if err != nil || len(secondPage.Items) != 25 || secondPage.Items[0].ID == firstPage.Items[0].ID {
+		t.Fatalf("second user page failed: %d items, %v", len(secondPage.Items), err)
+	}
 	entries, err := store.Entries("maya")
 	if err != nil {
 		t.Fatal(err)

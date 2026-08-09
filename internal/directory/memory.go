@@ -48,6 +48,9 @@ func (s *MemoryStore) ServerInfo() (ServerInfo, error) {
 }
 
 func (s *MemoryStore) Entries(query string) ([]DirectoryEntry, error) { return nil, nil }
+func (s *MemoryStore) EntryPage(string, []string, PageRequest) (Page[DirectoryEntry], error) {
+	return Page[DirectoryEntry]{}, nil
+}
 func (s *MemoryStore) Entry(id string) (DirectoryEntry, error) {
 	if id == "admin" {
 		return DirectoryEntry{ID: "admin", DN: "cn=admin,fake", Name: "Directory administrator", ObjectClasses: []string{"organizationalRole"}, Fields: []EntryField{{Name: "cn", Label: "Name", Values: []string{"Directory administrator"}}}}, nil
@@ -80,6 +83,10 @@ func (s *MemoryStore) Users(query, status string) []User {
 	}
 	slices.SortFunc(result, func(a, b User) int { return strings.Compare(a.DisplayName, b.DisplayName) })
 	return result
+}
+
+func (s *MemoryStore) UserPage(query, status string, request PageRequest) (Page[User], error) {
+	return slicePage(s.Users(query, status), request), nil
 }
 
 func (s *MemoryStore) User(id string) (User, bool) {
@@ -149,6 +156,10 @@ func (s *MemoryStore) Computers(query, status string) []Computer {
 	slices.SortFunc(result, func(a, b Computer) int { return strings.Compare(a.Name, b.Name) })
 	return result
 }
+
+func (s *MemoryStore) ComputerPage(query, status string, request PageRequest) (Page[Computer], error) {
+	return slicePage(s.Computers(query, status), request), nil
+}
 func (s *MemoryStore) Computer(id string) (Computer, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -213,4 +224,24 @@ func matches(query string, values ...string) bool {
 }
 func matchesStatus(filter string, status Status) bool {
 	return filter == "" || filter == "all" || filter == string(status)
+}
+
+func slicePage[T any](items []T, request PageRequest) Page[T] {
+	offset := 0
+	if len(request.Cookie) > 0 {
+		_, _ = fmt.Sscanf(string(request.Cookie), "%d", &offset)
+	}
+	if offset < 0 || offset > len(items) {
+		offset = 0
+	}
+	size := int(request.Size)
+	if size <= 0 {
+		size = 50
+	}
+	end := min(offset+size, len(items))
+	page := Page[T]{Items: append([]T(nil), items[offset:end]...), Total: len(items)}
+	if end < len(items) {
+		page.NextCookie = []byte(fmt.Sprint(end))
+	}
+	return page
 }

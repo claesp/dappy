@@ -2,6 +2,8 @@ package web
 
 import (
 	"embed"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -49,10 +51,15 @@ type pageData struct {
 	NamingAttributes                     []string
 	OrganizationalUnits, Organizations   []directory.DirectoryEntry
 	StructureActions                     []structureAction
+	Pagination                           pagination
 	PageError                            string
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
+type pagination struct {
+	Page, Count, Total   int
+	PreviousURL, NextURL string
+}
 
 type Option func(*Server)
 
@@ -115,7 +122,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /directory-schema", s.schemaPage)
 	s.mux.HandleFunc("GET /server-status", s.serverStatus)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := s.store.Entries(""); err != nil {
+		if _, err := s.store.EntryPage("", nil, directory.PageRequest{Size: 1}); err != nil {
 			http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -167,7 +174,12 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
-	s.render(w, r, "users.html", pageData{Title: "People", Section: "users", Query: q, Status: st, Users: s.store.Users(q, st), Flash: r.URL.Query().Get("notice")})
+	page, err := s.store.UserPage(q, st, directoryPageRequest(r))
+	data := pageData{Title: "People", Section: "users", Query: q, Status: st, Users: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
+	if err != nil {
+		data.PageError = "The people entries could not be read."
+	}
+	s.render(w, r, "users.html", data)
 }
 func (s *Server) userDetail(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.store.User(r.PathValue("id"))
@@ -274,7 +286,12 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) computers(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
-	s.render(w, r, "computers.html", pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: s.store.Computers(q, st), Flash: r.URL.Query().Get("notice")})
+	page, err := s.store.ComputerPage(q, st, directoryPageRequest(r))
+	data := pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
+	if err != nil {
+		data.PageError = "The computer entries could not be read."
+	}
+	s.render(w, r, "computers.html", data)
 }
 func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.store.Computer(r.PathValue("id"))
@@ -363,12 +380,13 @@ func (s *Server) serverStatus(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "server-status.html", data)
 }
 func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.Entries(r.URL.Query().Get("q"))
+	page, err := s.store.EntryPage(r.URL.Query().Get("q"), []string{"organizationalUnit", "organization", "domain", "dcObject"}, directoryPageRequest(r))
 	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice")}
+	data.Pagination = paginationFor(r, page.NextCookie, len(page.Items), page.Total)
 	if err != nil {
 		data.PageError = "The directory structure could not be read."
 	} else {
-		for _, entry := range entries {
+		for _, entry := range page.Items {
 			switch {
 			case hasClass(entry.ObjectClasses, "organizationalUnit"):
 				data.OrganizationalUnits = append(data.OrganizationalUnits, entry)
@@ -401,12 +419,54 @@ func hasClass(classes []string, want string) bool {
 	return false
 }
 func (s *Server) directoryEntries(w http.ResponseWriter, r *http.Request) {
-	entries, err := s.store.Entries(r.URL.Query().Get("q"))
-	data := pageData{Title: "Directory", Section: "directory", Query: r.URL.Query().Get("q"), Entries: entries}
+	page, err := s.store.EntryPage(r.URL.Query().Get("q"), nil, directoryPageRequest(r))
+	data := pageData{Title: "Directory", Section: "directory", Query: r.URL.Query().Get("q"), Entries: page.Items, Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
 	if err != nil {
 		data.PageError = "The directory could not be read."
 	}
 	s.render(w, r, "directory.html", data)
+}
+
+const entryPageSize = 50
+
+func directoryPageRequest(r *http.Request) directory.PageRequest {
+	cookie, _ := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("cursor"))
+	return directory.PageRequest{Size: entryPageSize, Cookie: cookie}
+}
+
+func paginationFor(r *http.Request, nextCookie []byte, count, total int) pagination {
+	query := r.URL.Query()
+	current := query.Get("cursor")
+	var history []string
+	if encoded := query.Get("history"); encoded != "" {
+		if value, err := base64.RawURLEncoding.DecodeString(encoded); err == nil {
+			_ = json.Unmarshal(value, &history)
+		}
+	}
+	pager := pagination{Page: len(history) + 1, Count: count, Total: total}
+	pageURL := func(cursor string, trail []string) string {
+		values := r.URL.Query()
+		values.Del("cursor")
+		values.Del("history")
+		if cursor != "" {
+			values.Set("cursor", cursor)
+		}
+		if len(trail) > 0 {
+			value, _ := json.Marshal(trail)
+			values.Set("history", base64.RawURLEncoding.EncodeToString(value))
+		}
+		if encoded := values.Encode(); encoded != "" {
+			return r.URL.Path + "?" + encoded
+		}
+		return r.URL.Path
+	}
+	if len(history) > 0 {
+		pager.PreviousURL = pageURL(history[len(history)-1], history[:len(history)-1])
+	}
+	if len(nextCookie) > 0 {
+		pager.NextURL = pageURL(base64.RawURLEncoding.EncodeToString(nextCookie), append(history, current))
+	}
+	return pager
 }
 func (s *Server) directoryDetail(w http.ResponseWriter, r *http.Request) {
 	entry, err := s.store.Entry(r.PathValue("id"))

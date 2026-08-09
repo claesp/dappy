@@ -131,19 +131,33 @@ type ServerAttribute struct {
 	Values      []string
 }
 
+type PageRequest struct {
+	Size   uint32
+	Cookie []byte
+}
+
+type Page[T any] struct {
+	Items      []T
+	NextCookie []byte
+	Total      int
+}
+
 type Store interface {
 	Users(query, status string) []User
+	UserPage(query, status string, request PageRequest) (Page[User], error)
 	User(id string) (User, bool)
 	CreateUser(UserInput) (User, error)
 	UpdateUser(string, UserInput) (User, error)
 	DeleteUser(string) error
 	Computers(query, status string) []Computer
+	ComputerPage(query, status string, request PageRequest) (Page[Computer], error)
 	Computer(id string) (Computer, bool)
 	CreateComputer(ComputerInput) (Computer, error)
 	UpdateComputer(string, ComputerInput) (Computer, error)
 	DeleteComputer(string) error
 	Schema() SchemaInfo
 	Entries(string) ([]DirectoryEntry, error)
+	EntryPage(string, []string, PageRequest) (Page[DirectoryEntry], error)
 	Entry(string) (DirectoryEntry, error)
 	CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error)
 	UpdateEntry(string, map[string][]string) (DirectoryEntry, error)

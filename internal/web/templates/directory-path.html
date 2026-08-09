@@ -1,0 +1,1 @@
+{{define "directory-path"}}<nav class="directory-path" aria-label="Directory path"><span class="location-icon">⌘</span><ol>{{range .Parts}}<li>{{if .URL}}<a href="{{.URL}}">{{.Label}}</a>{{else}}<span aria-current="location">{{.Label}}</span>{{end}}</li>{{end}}</ol>{{if .UpURL}}<a class="button secondary" href="{{.UpURL}}">← Parent</a>{{end}}</nav>{{end}}

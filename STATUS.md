@@ -56,7 +56,7 @@ The selected Dappy mark is based on refinement C5. Two Nordic cove curves use on
 
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
 
-Person, device, and Structure pages use one compact directory path component. It shows human-readable path names instead of a fixed-width directory address. The Structure path is below its search controls, shows the parent followed by the current location, and keeps the Parent action with the path. Directory table rows are fully clickable without JavaScript. The overview greets the signed-in administrator by name when the server supplies one.
+Person, device, Structure, and general entry pages use one compact directory path component. It shows human-readable path names instead of a fixed-width directory address. Each valid ancestor links to that location in Structure, and the current entry remains plain text. The Structure path is below its search controls, shows the parent followed by the current location, and keeps the Parent action with the path. Directory table rows are fully clickable without JavaScript. The overview greets the signed-in administrator by name when the server supplies one.
 
 All fixed interface text was reviewed with Simplified Technical English principles. Instructions now use short sentences, direct verbs, and consistent directory terms. Empty states and error messages state the result directly. Text supplied by the directory server remains unchanged. See `docs/interface-language.md`.
 

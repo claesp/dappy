@@ -95,18 +95,26 @@ func TestDashboardUsesOverviewTitleWithoutAdministratorName(t *testing.T) {
 }
 
 func TestDirectoryPathUsesHumanReadableNames(t *testing.T) {
-	got := directoryPath("uid=anita,ou=People,dc=example,dc=test")
+	got := directoryPath("uid=anita,ou=People,dc=example,dc=test", "dc=example,dc=test")
 	want := []string{"test", "example", "People", "anita"}
-	if strings.Join(got, "/") != strings.Join(want, "/") {
-		t.Fatalf("directoryPath() = %q, want %q", got, want)
+	labels := make([]string, 0, len(got.Parts))
+	for _, part := range got.Parts {
+		labels = append(labels, part.Label)
+	}
+	if strings.Join(labels, "/") != strings.Join(want, "/") {
+		t.Fatalf("directoryPath() labels = %q, want %q", labels, want)
+	}
+	if got.Parts[0].URL != "" || got.Parts[1].URL == "" || got.Parts[2].URL == "" || got.Parts[3].URL != "" || !got.Parts[3].Current {
+		t.Fatalf("directoryPath() links = %#v", got.Parts)
 	}
 }
 
 func TestLocationPathStartsWithParent(t *testing.T) {
-	got := locationPath("ou=Platform,ou=Engineering,dc=example,dc=test")
+	got := locationPath("ou=Platform,ou=Engineering,dc=example,dc=test", "dc=example,dc=test", "/structure?parent=dc%3Dexample%2Cdc%3Dtest")
 	want := []string{"Engineering", "Platform"}
-	if strings.Join(got, "/") != strings.Join(want, "/") {
-		t.Fatalf("locationPath() = %q, want %q", got, want)
+	labels := []string{got.Parts[0].Label, got.Parts[1].Label}
+	if strings.Join(labels, "/") != strings.Join(want, "/") || got.UpURL == "" {
+		t.Fatalf("locationPath() = %#v, want labels %q with parent URL", got, want)
 	}
 }
 

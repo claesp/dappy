@@ -67,6 +67,14 @@ type pagination struct {
 	Page, Count, Total   int
 	PreviousURL, NextURL string
 }
+type directoryPathPart struct {
+	Label, URL string
+	Current    bool
+}
+type directoryPathView struct {
+	Parts []directoryPathPart
+	UpURL string
+}
 
 type Option func(*Server)
 
@@ -374,16 +382,16 @@ func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
 	redirect(w, r, "/computers", "Device deleted.")
 }
 
-func directoryPath(dn string) []string {
+func directoryPath(dn, baseDN string) directoryPathView {
 	dn = strings.TrimSpace(dn)
 	if dn == "" {
-		return []string{}
+		return directoryPathView{Parts: []directoryPathPart{}}
 	}
 	parsed, err := ldap.ParseDN(dn)
 	if err != nil {
-		return []string{dn}
+		return directoryPathView{Parts: []directoryPathPart{{Label: dn, Current: true}}}
 	}
-	parts := make([]string, 0, len(parsed.RDNs))
+	parts := make([]directoryPathPart, 0, len(parsed.RDNs))
 	for i := len(parsed.RDNs) - 1; i >= 0; i-- {
 		if len(parsed.RDNs[i].Attributes) == 0 {
 			continue
@@ -392,17 +400,27 @@ func directoryPath(dn string) []string {
 		for _, attribute := range parsed.RDNs[i].Attributes {
 			values = append(values, attribute.Value)
 		}
-		parts = append(parts, strings.Join(values, " + "))
+		part := directoryPathPart{Label: strings.Join(values, " + "), Current: i == 0}
+		if !part.Current {
+			targetDN := (&ldap.DN{RDNs: parsed.RDNs[i:]}).String()
+			target := strings.ToLower(targetDN)
+			base := strings.ToLower(strings.TrimSpace(baseDN))
+			if base == "" || target == base || strings.HasSuffix(target, ","+base) {
+				part.URL = "/structure?parent=" + url.QueryEscape(targetDN)
+			}
+		}
+		parts = append(parts, part)
 	}
-	return parts
+	return directoryPathView{Parts: parts}
 }
 
-func locationPath(dn string) []string {
-	parts := directoryPath(dn)
-	if len(parts) <= 2 {
-		return parts
+func locationPath(dn, baseDN, upURL string) directoryPathView {
+	view := directoryPath(dn, baseDN)
+	if len(view.Parts) > 2 {
+		view.Parts = view.Parts[len(view.Parts)-2:]
 	}
-	return parts[len(parts)-2:]
+	view.UpURL = upURL
+	return view
 }
 
 func (s *Server) schemaPage(w http.ResponseWriter, r *http.Request) {

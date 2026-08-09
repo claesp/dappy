@@ -20,7 +20,7 @@ Settings support shared values, optional platform overrides, and values that are
 
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 
-Policy mapping cards use the same padded header component as other panels. Long platform target names and their values use separate flexible columns and cannot overlap.
+Policy pages build their platform mapping tabs from the active catalog. One server-rendered tab is shown for each platform. The selected mapping uses a query parameter and does not need JavaScript. Long platform target names and their values use separate flexible columns and cannot overlap.
 
 Form section titles use normal content flow. They keep the same top spacing on catalog, Policy, directory, Person, and Device forms.
 

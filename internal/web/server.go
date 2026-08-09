@@ -81,6 +81,7 @@ type pageData struct {
 	PolicyRevisions                      []management.PolicyRevision
 	PolicyRevision                       management.PolicyRevision
 	PolicySettings                       []policySettingView
+	PlatformMappings                     []platformMappingView
 	Catalog                              management.Catalog
 	CatalogJSON, ImportJSON              string
 	PlatformDefinition                   management.PlatformDefinition
@@ -118,6 +119,11 @@ type certificateView struct {
 }
 type policySettingView struct {
 	Key, Label, Value, EditURL, DeleteURL string
+}
+type platformMappingView struct {
+	Key, DisplayName, URL string
+	Active                bool
+	Translation           management.Translation
 }
 type policyValueField struct {
 	Name, Label, Value, Help, InputType string
@@ -570,8 +576,19 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))
 			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: label, Value: policySettingDisplayValue(setting, catalog), EditURL: baseURL + "/edit", DeleteURL: baseURL + "/delete"})
 		}
-		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
-		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
+		activePlatform := management.Platform(r.URL.Query().Get("platform"))
+		if _, exists := catalog.Platform(activePlatform); !exists && len(catalog.Platforms) > 0 {
+			activePlatform = catalog.Platforms[0].Key
+		}
+		for _, platform := range catalog.Platforms {
+			data.PlatformMappings = append(data.PlatformMappings, platformMappingView{
+				Key:         string(platform.Key),
+				DisplayName: platform.DisplayName,
+				URL:         "/policies/" + revisions[0].Policy.ID + "?platform=" + url.QueryEscape(string(platform.Key)),
+				Active:      platform.Key == activePlatform,
+				Translation: catalog.Translate(effective, platform.Key),
+			})
+		}
 	} else {
 		for _, setting := range revisions[0].Policy.Settings {
 			baseURL := "/policies/" + revisions[0].Policy.ID + "/settings/" + url.PathEscape(string(setting.Key))

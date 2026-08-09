@@ -40,6 +40,8 @@ You cannot delete a platform while a setting still maps to it. Remove those mapp
 
 Each change creates a new catalog revision. Dappy records the administrator action in the audit history.
 
+Each Policy page reads its platform tabs from the active catalog. Select a tab to view that platform's translated fields. The server renders the selected platform, so this interface does not need JavaScript. A newly defined platform appears automatically.
+
 ## Setting values
 
 A setting has one value type:

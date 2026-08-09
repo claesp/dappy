@@ -144,7 +144,7 @@ func TestPolicyDetailShowsCatalogSettingNamesAndValues(t *testing.T) {
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/policies/baseline", nil))
 	body := rec.Body.String()
-	for _, expected := range []string{"Require a device passcode", "require_passcode", "required", `<div class="panel-head"><h2>Apple mapping</h2></div>`, `<div class="panel-head"><h2>Android mapping</h2></div>`} {
+	for _, expected := range []string{"Require a device passcode", "require_passcode", "required", "Apple mapping", `href="/policies/baseline?platform=android">Android</a>`, `href="/policies/baseline?platform=windows">Microsoft</a>`, `href="/policies/baseline?platform=linux">Linux</a>`} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("policy detail does not contain %q; body = %s", expected, body)
 		}
@@ -376,6 +376,45 @@ func TestPolicySettingCRUDCreatesInheritedRevisions(t *testing.T) {
 	}
 	if revisions[0].Revision != 4 || len(revisions[0].Policy.Settings) != 0 {
 		t.Fatalf("revision after delete = %#v", revisions[0])
+	}
+}
+
+func TestPolicyDetailShowsDynamicPlatformTabs(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{
+		Policy: management.Policy{
+			ID: "dynamic-platforms", Name: "Dynamic platforms", RootDN: root.BaseDN, Scope: management.ScopeRoot, ScopeDN: root.BaseDN,
+			Settings: []management.Setting{{Key: management.SettingMinimumOSVersion, Variants: []management.SettingVariant{{Platform: management.PlatformLinux, Values: []string{"9"}}}}},
+		},
+		Revision: 1, RootID: root.ID, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/policies/dynamic-platforms?platform=linux", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d; body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := recorder.Body.String()
+	for _, expected := range []string{"Apple", "Android", "Microsoft", "Linux", `aria-selected="true" class="active" href="/policies/dynamic-platforms?platform=linux"`, "Linux mapping"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("body does not contain %q; body = %s", expected, body)
+		}
+	}
+	if strings.Contains(body, "Apple mapping") {
+		t.Fatalf("body includes an inactive mapping panel; body = %s", body)
 	}
 }
 

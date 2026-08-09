@@ -20,6 +20,16 @@ type identifiedStore struct {
 	openLDAP bool
 }
 
+type dashboardStore struct{ *directory.MemoryStore }
+
+func (s dashboardStore) Computers(query, status string) []directory.Computer {
+	devices := s.MemoryStore.Computers(query, status)
+	return append(devices,
+		directory.Computer{ID: "c-205", Name: "device-05"},
+		directory.Computer{ID: "c-206", Name: "device-06"},
+	)
+}
+
 func (offlineStore) ServerInfo() (directory.ServerInfo, error) {
 	return directory.ServerInfo{}, errors.New("directory unavailable")
 }
@@ -75,6 +85,25 @@ func TestDashboardUsesAdministratorNameAndDeviceLanguage(t *testing.T) {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("dashboard does not contain %q", expected)
 		}
+	}
+}
+
+func TestDashboardShowsFivePeopleAndDevicesWithChevrons(t *testing.T) {
+	s, err := New(dashboardStore{MemoryStore: directory.NewMemoryStore()}, WithAuthenticationDisabled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+	if got := strings.Count(body, "class=\"person-row\""); got != 5 {
+		t.Fatalf("people shown = %d, want 5", got)
+	}
+	if got := strings.Count(body, "class=\"computer-row\""); got != 5 {
+		t.Fatalf("devices shown = %d, want 5", got)
+	}
+	if got := strings.Count(body, "<span class=\"chevron\">›</span>"); got != 10 {
+		t.Fatalf("overview chevrons = %d, want 10", got)
 	}
 }
 

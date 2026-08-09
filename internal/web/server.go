@@ -166,6 +166,8 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, name string, dat
 	}
 }
 func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
+	const overviewEntryLimit = 5
+
 	users := s.store.Users("", "")
 	computers := s.store.Computers("", "")
 	st := stats{Users: len(users), Computers: len(computers)}
@@ -179,11 +181,11 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 			st.ActiveComputers++
 		}
 	}
-	if len(users) > 5 {
-		users = users[:5]
+	if len(users) > overviewEntryLimit {
+		users = users[:overviewEntryLimit]
 	}
-	if len(computers) > 4 {
-		computers = computers[:4]
+	if len(computers) > overviewEntryLimit {
+		computers = computers[:overviewEntryLimit]
 	}
 	s.render(w, r, "dashboard.html", pageData{Title: "Overview", Section: "dashboard", Users: users, Computers: computers, Stats: st, Flash: r.URL.Query().Get("notice")})
 }

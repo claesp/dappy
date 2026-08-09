@@ -103,9 +103,9 @@ func scopeRank(scope ScopeKind) int {
 		return 20
 	case ScopeGroup:
 		return 30
-	case ScopePerson:
-		return 40
 	case ScopeDevice:
+		return 40
+	case ScopePerson:
 		return 50
 	case ScopeException:
 		return 60

@@ -36,7 +36,7 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 ## Device management boundary
 
-LDAP supplies People, Devices, ownership, groups, and hierarchy. Device management policies and operational state use a separate database. Policies name a managed directory root. The resolver selects the most specific matching root and does not combine policies from different roots.
+LDAP supplies People, Devices, ownership, groups, and hierarchy. Device management policies and operational state use a separate database. Policies name a managed directory root. The resolver selects the most specific matching root and does not combine policies from different roots. A Device policy replaces broader hierarchy values. A policy for the Device owner then replaces matching Device values. Unspecified values continue to inherit from broader scopes. A Device without an owner skips the Person scope.
 
 Each platform uses a separate adapter. The first Apple and Android adapters produce previews only. See `docs/device-management.md`.
 

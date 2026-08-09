@@ -18,7 +18,7 @@ func TestResolveUsesTheMatchingRootAndPrecedence(t *testing.T) {
 		{ID: "engineering", Name: "Engineering", RootDN: "dc=example,dc=test", Scope: ScopeContainer, ScopeDN: "ou=Engineering,dc=example,dc=test", Settings: []Setting{{Key: SettingMinimumOSVersion, Value: "17.0"}}},
 		{ID: "managed-devices", Name: "Managed Devices", RootDN: "dc=example,dc=test", Scope: ScopeContainer, ScopeDN: "ou=ManagedDevices,ou=Engineering,dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "strong"}}},
 		{ID: "group", Name: "Field team", RootDN: "dc=example,dc=test", Scope: ScopeGroup, ScopeID: "field-team", Settings: []Setting{{Key: SettingBlockScreenshots, Value: "true"}}},
-		{ID: "person", Name: "Alex", RootDN: "dc=example,dc=test", Scope: ScopePerson, ScopeDN: device.OwnerDN, Settings: []Setting{{Key: SettingRequiredApp, Value: "org.example.auth"}}},
+		{ID: "person", Name: "Alex", RootDN: "dc=example,dc=test", Scope: ScopePerson, ScopeDN: device.OwnerDN, Settings: []Setting{{Key: SettingPasscode, Value: "owner strong"}, {Key: SettingRequiredApp, Value: "org.example.auth"}}},
 		{ID: "device", Name: "Device exception", RootDN: "dc=example,dc=test", Scope: ScopeDevice, ScopeDN: device.DN, Settings: []Setting{{Key: SettingPasscode, Value: "very strong"}}},
 	}
 
@@ -30,9 +30,26 @@ func TestResolveUsesTheMatchingRootAndPrecedence(t *testing.T) {
 		t.Fatalf("effective policy = %#v", effective)
 	}
 	for _, setting := range effective.Settings {
-		if setting.Key == SettingPasscode && (setting.Value != "very strong" || setting.Policy != "Device exception") {
+		if setting.Key == SettingPasscode && (setting.Value != "owner strong" || setting.Policy != "Alex") {
 			t.Fatalf("passcode setting = %#v", setting)
 		}
+	}
+}
+
+func TestResolveUsesDevicePolicyWhenDeviceHasNoOwner(t *testing.T) {
+	device := Device{ID: "device-1", DN: "cn=device-1,ou=Devices,dc=example,dc=test"}
+	policies := []Policy{
+		{ID: "root", Name: "Directory baseline", RootDN: "dc=example,dc=test", Scope: ScopeRoot, ScopeDN: "dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "required"}}},
+		{ID: "person", Name: "Alex", RootDN: "dc=example,dc=test", Scope: ScopePerson, ScopeDN: "uid=alex,ou=People,dc=example,dc=test", Settings: []Setting{{Key: SettingPasscode, Value: "owner strong"}}},
+		{ID: "device", Name: "Device policy", RootDN: "dc=example,dc=test", Scope: ScopeDevice, ScopeDN: device.DN, Settings: []Setting{{Key: SettingPasscode, Value: "device strong"}}},
+	}
+
+	effective, err := Resolve([]string{"dc=example,dc=test"}, device, policies)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(effective.Settings) != 1 || effective.Settings[0].Value != "device strong" || effective.Settings[0].Policy != "Device policy" {
+		t.Fatalf("effective policy = %#v", effective)
 	}
 }
 

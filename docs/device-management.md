@@ -33,11 +33,13 @@ Dappy applies policies in this order:
 1. Managed root.
 2. Directory containers, from parent to child.
 3. Groups.
-4. Person.
-5. Device.
+4. Device.
+5. Person who owns the Device.
 6. Temporary exception.
 
-A later value replaces an earlier value with the same setting name. The interface shows the final source.
+A later value replaces an earlier value with the same setting name. A Person policy therefore has higher priority than a Device policy. Settings that are not present in the Person policy still come from the Device, group, container, or managed root. A Device without an owner does not match a Person policy. The interface shows the final source.
+
+This order makes policy follow a Person when that Person changes Devices. The directory `owner` attribute links each Device to its Person entry.
 
 ## Data boundary
 

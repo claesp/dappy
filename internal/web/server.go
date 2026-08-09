@@ -16,6 +16,8 @@ import (
 
 	"dappy/internal/auth"
 	"dappy/internal/directory"
+
+	"github.com/go-ldap/ldap/v3"
 )
 
 //go:embed templates/*.html static/*
@@ -79,7 +81,7 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 			return "Never"
 		}
 		return t.Format("2 Jan 2006")
-	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName}
+	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath}
 	t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -292,9 +294,9 @@ func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
 func (s *Server) computers(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
 	page, err := s.store.ComputerPage(q, st, directoryPageRequest(r))
-	data := pageData{Title: "Computers", Section: "computers", Query: q, Status: st, Computers: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
+	data := pageData{Title: "Devices", Section: "computers", Query: q, Status: st, Computers: page.Items, Flash: r.URL.Query().Get("notice"), Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
 	if err != nil {
-		data.PageError = "Dappy could not read the computer entries."
+		data.PageError = "Dappy could not read the device entries."
 	}
 	s.render(w, r, "computers.html", data)
 }
@@ -307,7 +309,7 @@ func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "computer-detail.html", pageData{Title: v.Name, Section: "computers", Computer: v, Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) computerNew(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: directory.Computer{Status: directory.StatusActive}, Users: s.store.Users("", "")})
+	s.render(w, r, "computer-form.html", pageData{Title: "Add device", Section: "computers", Computer: directory.Computer{Status: directory.StatusActive}, Users: s.store.Users("", "")})
 }
 func computerInput(r *http.Request) directory.ComputerInput {
 	return directory.ComputerInput{Name: strings.TrimSpace(r.FormValue("name")), FQDN: strings.TrimSpace(r.FormValue("fqdn")), IPAddress: strings.TrimSpace(r.FormValue("ip_address")), OS: strings.TrimSpace(r.FormValue("os")), Owner: strings.TrimSpace(r.FormValue("owner")), Location: strings.TrimSpace(r.FormValue("location")), Description: strings.TrimSpace(r.FormValue("description")), Status: directory.Status(r.FormValue("status"))}
@@ -315,7 +317,7 @@ func computerInput(r *http.Request) directory.ComputerInput {
 func validateComputer(v directory.ComputerInput) map[string]string {
 	e := map[string]string{}
 	if v.Name == "" {
-		e["name"] = "Enter a computer name."
+		e["name"] = "Enter a device name."
 	}
 	if v.FQDN == "" || !strings.Contains(v.FQDN, ".") {
 		e["fqdn"] = "Enter a valid full host name."
@@ -331,15 +333,15 @@ func computerFromInput(v directory.ComputerInput) directory.Computer {
 func (s *Server) computerCreate(w http.ResponseWriter, r *http.Request) {
 	v := computerInput(r)
 	if e := validateComputer(v); len(e) > 0 {
-		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), Errors: e, Users: s.store.Users("", "")})
+		s.render(w, r, "computer-form.html", pageData{Title: "Add device", Section: "computers", Computer: computerFromInput(v), Errors: e, Users: s.store.Users("", "")})
 		return
 	}
 	c, err := s.store.CreateComputer(v)
 	if err != nil {
-		s.render(w, r, "computer-form.html", pageData{Title: "Add computer", Section: "computers", Computer: computerFromInput(v), PageError: "The server rejected the new computer: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
+		s.render(w, r, "computer-form.html", pageData{Title: "Add device", Section: "computers", Computer: computerFromInput(v), PageError: "The server rejected the new device: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
 		return
 	}
-	redirect(w, r, "/computers/"+c.ID, "Computer created.")
+	redirect(w, r, "/computers/"+c.ID, "Device created.")
 }
 func (s *Server) computerEdit(w http.ResponseWriter, r *http.Request) {
 	v, ok := s.store.Computer(r.PathValue("id"))
@@ -362,14 +364,45 @@ func (s *Server) computerUpdate(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	redirect(w, r, "/computers/"+id, "Computer updated.")
+	redirect(w, r, "/computers/"+id, "Device updated.")
 }
 func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.DeleteComputer(r.PathValue("id")); err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	redirect(w, r, "/computers", "Computer deleted.")
+	redirect(w, r, "/computers", "Device deleted.")
+}
+
+func directoryPath(dn string) []string {
+	dn = strings.TrimSpace(dn)
+	if dn == "" {
+		return []string{}
+	}
+	parsed, err := ldap.ParseDN(dn)
+	if err != nil {
+		return []string{dn}
+	}
+	parts := make([]string, 0, len(parsed.RDNs))
+	for i := len(parsed.RDNs) - 1; i >= 0; i-- {
+		if len(parsed.RDNs[i].Attributes) == 0 {
+			continue
+		}
+		values := make([]string, 0, len(parsed.RDNs[i].Attributes))
+		for _, attribute := range parsed.RDNs[i].Attributes {
+			values = append(values, attribute.Value)
+		}
+		parts = append(parts, strings.Join(values, " + "))
+	}
+	return parts
+}
+
+func locationPath(dn string) []string {
+	parts := directoryPath(dn)
+	if len(parts) <= 2 {
+		return parts
+	}
+	return parts[len(parts)-2:]
 }
 
 func (s *Server) schemaPage(w http.ResponseWriter, r *http.Request) {

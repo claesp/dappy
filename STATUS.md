@@ -4,7 +4,7 @@ Last update: 2026-08-09
 
 ## Release state
 
-Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and computer changes update the directory database.
+Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
@@ -18,7 +18,7 @@ The three DIT rule sets are optional. The included server does not publish them.
 
 Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
-Focused People, Computers, and Structure pages are convenience views. They use well-known classes only when the server reports them. The Structure page covers `organizationalUnit`, `organization`, `domain`, and `dcObject`. The general Directory pages support other structural and auxiliary classes.
+Focused People, Devices, and Structure pages are convenience views. They use well-known classes only when the server reports them. The Structure page covers `organizationalUnit`, `organization`, `domain`, and `dcObject`. The general Directory pages support other structural and auxiliary classes.
 
 Friendly names use two presentation-only tables. One maps common attributes and schema names to clear terms. The other preserves known abbreviations such as LDAP, DSE, RFC, CRL, IP, NIS, and PKI. Neither table changes LDAP names or schema behavior.
 
@@ -50,13 +50,13 @@ The interface describes the system as a **directory**, **server**, or **database
 
 The official project title is **Dappy**. The official byline is **LDAP Directory Manager. Made in Sweden.** The byline appears on the sign-in page and in the README. It is not repeated throughout the application.
 
-The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for computers, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
+The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for devices, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
 
 The selected Dappy mark is based on refinement C5. Two Nordic cove curves use one shared path rotated 180 degrees. The SVG is white, grey, and black with increased negative space. CSS adds one bright purple current with a black outline when the interface displays the mark. See `docs/logo.md`.
 
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
 
-The current directory path appears in a prominent location card above the search controls. It uses normal interface text, supports long wrapped paths on small screens, and keeps the Parent action with the location context.
+Person, device, and Structure pages use one compact directory path component. It shows human-readable path names instead of a fixed-width directory address. The Structure path is below its search controls, shows the parent followed by the current location, and keeps the Parent action with the path. Directory table rows are fully clickable without JavaScript. The overview greets the signed-in administrator by name when the server supplies one.
 
 All fixed interface text was reviewed with Simplified Technical English principles. Instructions now use short sentences, direct verbs, and consistent directory terms. Empty states and error messages state the result directly. Text supplied by the directory server remains unchanged. See `docs/interface-language.md`.
 
@@ -74,9 +74,9 @@ Dappy uses a configured bind account for directory reads and writes after login.
 
 ### Scale test data
 
-The development server image generates 1,008 people and 1,008 paired computers. It places them below 824 organizational units in parallel seven-level People and Computers hierarchies. The generator is deterministic and adds no application dependency. The imported directory has 1,010 people, 1,009 computers, and 826 organizational units after the small base dataset is included.
+The development server image generates 1,008 people and 1,008 paired devices. It places them below 824 organizational units in parallel seven-level People and Devices hierarchies. The generator is deterministic and adds no application dependency. The imported directory has 1,010 people, 1,009 devices, and 826 organizational units after the small base dataset is included.
 
-The scale dataset exposed the need for bounded entry tables. People, Computers, Directory, and Structure now request 50 entries at a time through the LDAP paged-results control. The Structure page is still a flat list and must not be the final hierarchy design for a large installation.
+The scale dataset exposed the need for bounded entry tables. People, Devices, Directory, and Structure now request 50 entries at a time through the LDAP paged-results control. The Structure page is still a flat list and must not be the final hierarchy design for a large installation.
 
 LDAP paging cookies can be connection-specific. Dappy replays earlier pages on one short-lived connection and retains only the requested page. This bounds memory use but makes a late page cost more LDAP requests. Narrow tree searches will reduce that cost.
 
@@ -92,11 +92,11 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - Inherited schema field resolution
 - Optional naming, content, and placement rule handling
 - Protection for server-controlled and unsupported binary fields
-- Focused people and computer workflows backed by directory server
+- Focused people and device workflows backed by directory server
 - Focused organizational unit, organization, and domain workflow
 - Container health and live integration tests
 - Local development PKI, HTTPS, and verified LDAPS
-- Deterministic large LDAP dataset with paired people and computers
+- Deterministic large LDAP dataset with paired people and devices
 - Server-side pagination for all LDAP entry tables
 - Unit, HTTP, race, vet, and module-integrity checks
 
@@ -106,7 +106,7 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - The application does not write an audit log.
 - The generic editor does not rename an existing distinguished name.
 - Binary field values are read-only until a safe editor exists for their syntax.
-- Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
+- Focused People and Devices pages cover common schemas. Other schemas use the general Directory pages.
 - The development server image is old and must be replaced or reviewed before production use.
 - The Structure page is a bounded hierarchy browser, but it does not yet show sibling branches at the same time.
 

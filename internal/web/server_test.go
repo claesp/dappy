@@ -1,7 +1,9 @@
 package web
 
 import (
+	"bytes"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -61,6 +63,67 @@ func TestSidebarLinksAdministratorAndServer(t *testing.T) {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("page does not contain %q", expected)
 		}
+	}
+}
+
+func TestDashboardUsesAdministratorNameAndDeviceLanguage(t *testing.T) {
+	s := testServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
+	body := rec.Body.String()
+	for _, expected := range []string{"Welcome, Test administrator", "<small>Devices</small>", "<h2>Devices</h2>"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("dashboard does not contain %q", expected)
+		}
+	}
+}
+
+func TestDashboardUsesOverviewTitleWithoutAdministratorName(t *testing.T) {
+	s := testServer(t)
+	var page bytes.Buffer
+	data := pageData{
+		Title:   "Overview",
+		Section: "dashboard",
+		Schema:  s.store.Schema(),
+	}
+	if err := s.templates.ExecuteTemplate(&page, "dashboard.html", data); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), "<h1>Directory overview</h1>") {
+		t.Fatal("dashboard fallback title is missing")
+	}
+}
+
+func TestDirectoryPathUsesHumanReadableNames(t *testing.T) {
+	got := directoryPath("uid=anita,ou=People,dc=example,dc=test")
+	want := []string{"test", "example", "People", "anita"}
+	if strings.Join(got, "/") != strings.Join(want, "/") {
+		t.Fatalf("directoryPath() = %q, want %q", got, want)
+	}
+}
+
+func TestLocationPathStartsWithParent(t *testing.T) {
+	got := locationPath("ou=Platform,ou=Engineering,dc=example,dc=test")
+	want := []string{"Engineering", "Platform"}
+	if strings.Join(got, "/") != strings.Join(want, "/") {
+		t.Fatalf("locationPath() = %q, want %q", got, want)
+	}
+}
+
+func TestDirectoryRowsAreClickable(t *testing.T) {
+	s := testServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/directory", nil))
+	if strings.Contains(rec.Body.String(), "<tr class=\"clickable-row\"") {
+		return
+	}
+	// The memory store has no general entries. Verify the template contract directly.
+	templateSource, err := fs.ReadFile(assets, "templates/directory.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(templateSource), "clickable-row") || !strings.Contains(string(templateSource), "row-link") {
+		t.Fatal("directory rows do not use the full-row link styles")
 	}
 }
 

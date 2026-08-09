@@ -2,17 +2,17 @@
 
 *LDAP Directory Manager. Made in Sweden.*
 
-Dappy is a web application for directory user and Linux computer management. It uses server-rendered HTML and does not use JavaScript.
+Dappy is a web application for directory user and Linux device management. It uses server-rendered HTML and does not use JavaScript.
 
-The current release connects to a directory server. It reads the server schema and builds a directory browser and editor from that schema. It also gives focused views for people and computers when the server supports compatible entry types.
+The current release connects to a directory server. It reads the server schema and builds a directory browser and editor from that schema. It also gives focused views for people and devices when the server supports compatible entry types.
 
 ## Current features
 
 - Directory overview and health summary
-- Search and status filters for people and computers
+- Search and status filters for people and devices
 - Server-side pagination for every LDAP entry table
 - View, create, edit, and delete people
-- View, create, edit, and delete computers
+- View, create, edit, and delete devices
 - Focused management for organizational units, organizations, and domains
 - Bounded one-level navigation for large organizational hierarchies
 - Responsive and accessible server-rendered interface
@@ -28,7 +28,7 @@ The current release connects to a directory server. It reads the server schema a
 - HTTPS for the web interface and verified LDAPS for the directory server
 - Unit and HTTP tests
 - Application and directory server container definitions
-- A repeatable scale dataset with more than 1,000 people and matching computers
+- A repeatable scale dataset with more than 1,000 people and matching devices
 
 ## Run locally
 

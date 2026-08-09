@@ -45,16 +45,16 @@ The file `deploy/ldap/bootstrap.ldif` creates a small base dataset. The script `
 The generated dataset contains:
 
 - 1,008 fake people.
-- 1,008 computers, with one computer assigned to each person.
+- 1,008 devices, with one device assigned to each person.
 - 824 organizational units in two parallel seven-level hierarchies.
 - 2,840 generated LDAP entries in total.
 
-The small base dataset adds two more people, one more computer, and two more organizational units.
+The small base dataset adds two more people, one more device, and two more organizational units.
 
 A leaf path has this form:
 
 ```text
-people or computers
+people or devices
   / region
   / division
   / department
@@ -63,7 +63,7 @@ people or computers
   / crew or machines
 ```
 
-The People and Computers roots are the first hierarchy level. A computer tree mirrors the matching person tree. Each computer `owner` value points to its person entry.
+The People and Devices roots are the first hierarchy level. A device tree mirrors the matching person tree. Each device `owner` value points to its person entry.
 
 The generated data is deterministic. Rebuilding the directory server image creates the same names, IDs, owners, and directory paths. The generated LDIF stays inside the container image. Git stores only the generator.
 

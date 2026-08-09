@@ -8,7 +8,7 @@ Dappy uses Simplified Technical English principles for fixed interface text.
 - Give one instruction in each sentence.
 - Use active voice when the actor is known.
 - Use the same term for the same item.
-- Use **directory**, **server**, **entry**, **person**, and **computer** consistently.
+- Use **directory**, **server**, **entry**, **person**, and **device** consistently.
 - Start actions with a verb, such as **Add**, **Edit**, **Save**, or **Delete**.
 - Remove text that repeats the page title or field label.
 - Keep exact field names and values from the server unchanged.

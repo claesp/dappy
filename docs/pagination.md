@@ -5,7 +5,7 @@
 Dappy paginates every page that shows LDAP entries in a table:
 
 - People
-- Computers
+- Devices
 - Directory
 - Structure
 

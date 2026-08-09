@@ -22,7 +22,7 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 `internal/auth` creates secure session and form tokens. It stores sessions in memory.
 
-`internal/directory` owns LDAP access, schema parsing, friendly field names, and focused people and computer adapters.
+`internal/directory` owns LDAP access, schema parsing, friendly field names, and focused people and device adapters.
 
 `internal/web` owns routes, validation, templates, and static files.
 
@@ -52,4 +52,4 @@ The sidebar performs the same live read before it renders. A successful read sho
 
 ## Result paging
 
-People, Computers, Directory, and Structure use the LDAP paged-results control. Each request returns at most 50 entries. Dappy keeps LDAP paging cookies on one LDAP connection because some servers reject a cookie on a different connection. The browser receives an opaque Dappy cursor and normal Previous and Next links.
+People, Devices, Directory, and Structure use the LDAP paged-results control. Each request returns at most 50 entries. Dappy keeps LDAP paging cookies on one LDAP connection because some servers reject a cookie on a different connection. The browser receives an opaque Dappy cursor and normal Previous and Next links.

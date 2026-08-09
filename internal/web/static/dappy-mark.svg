@@ -1,8 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title description">
   <title id="title">Dappy</title>
-  <desc id="description">Three directory paths form a simple Nordic sail shape.</desc>
-  <rect x="3" y="3" width="58" height="58" rx="15" fill="#111"/>
-  <path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M18 14v36m0-30h14l12 12-12 12H18"/>
-  <path fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" d="M19 32h19"/>
-  <circle cx="45" cy="32" r="4" fill="#fff"/>
+  <desc id="description">Curved Nordic coast and sail forms create an abstract letter D.</desc>
+  <defs>
+    <linearGradient id="silver" x1="13" y1="10" x2="50" y2="55" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff"/>
+      <stop offset="0.52" stop-color="#e7e7ea"/>
+      <stop offset="1" stop-color="#9b9ba3"/>
+    </linearGradient>
+    <linearGradient id="purple" x1="23" y1="20" x2="45" y2="45" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#b9a4ff"/>
+      <stop offset="1" stop-color="#7452d6"/>
+    </linearGradient>
+    <radialGradient id="night" cx="0" cy="0" r="1" gradientTransform="translate(22 17) rotate(48) scale(54)">
+      <stop stop-color="#29282d"/>
+      <stop offset="1" stop-color="#0d0d0f"/>
+    </radialGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="17" fill="url(#night)"/>
+  <path fill="none" stroke="url(#silver)" stroke-width="6" stroke-linecap="round" d="M21 13C15 24 15 41 22 51C36 56 51 48 52 33C53 18 38 8 21 13Z"/>
+  <path fill="none" stroke="url(#purple)" stroke-width="5" stroke-linecap="round" d="M25 24C36 17 46 23 45 33C44 42 34 47 25 41C21 36 21 29 25 24Z"/>
+  <path fill="none" stroke="url(#silver)" stroke-width="3" stroke-linecap="round" opacity=".9" d="M20 33C27 29 34 29 42 33"/>
 </svg>

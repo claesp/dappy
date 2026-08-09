@@ -6,14 +6,14 @@ The logo must identify Dappy at small interface sizes. It must also describe the
 
 ## Design
 
-The outer shape is a rounded black tile. Its plain geometry follows the clear marks used in Nordic public signs. It is not a copy of a historic rune.
+The outer shape is a rounded dark tile. Its soft corners follow the clear marks used in Nordic public signs. It is not a copy of a historic symbol.
 
-The white line combines a directory path, the letter **D**, and the side profile of a Nordic sail. The vertical line is the directory root. The horizontal paths lead to one clear node. The design is asymmetrical so it does not look like a person.
+The outer curve combines the letter **D**, a sail, and the edge of a Nordic fjord. The inner loop refers to carved Scandinavian knot forms. A small curved line suggests a sea horizon. All parts use curves to keep the mark organic and separate it from a technical tree diagram.
 
-The mark uses only black and white. High contrast keeps each line clear at 34 pixels and in printed material. Interface colors remain separate from the brand mark.
+The main stroke has a white-to-grey gradient that refers to silver, snow, and winter light. Purple is the only accent color. It identifies the inner loop without reducing the contrast of the outer form.
 
 ## Use
 
 The source file is `internal/web/static/dappy-mark.svg`. The interface uses it as the brand mark on the sign-in page, desktop navigation, and mobile navigation.
 
-Keep clear space around the tile. Do not add colors or thin the white lines. The mark must remain readable at 34 pixels.
+Keep clear space around the tile. Do not add another accent color. Do not make the main curves thinner. The mark must remain readable at 34 pixels.

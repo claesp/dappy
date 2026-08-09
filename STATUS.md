@@ -50,7 +50,7 @@ The interface describes the system as a **directory**, **server**, or **database
 
 The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for computers, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
 
-The Dappy brand mark is an original monochrome SVG. A directory path forms the letter **D** and the side profile of a Nordic sail. The asymmetrical shape avoids a human silhouette. Thick black and white forms remain clear at small sizes. See `docs/logo.md`.
+The Dappy brand mark is an original curved SVG. Nordic coast, sail, sea, and carved-loop forms create an abstract letter **D**. A white-to-grey gradient suggests silver and winter light. Purple is the only accent color. The mark avoids straight directory-tree lines and human-like symmetry. See `docs/logo.md`.
 
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
 

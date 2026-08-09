@@ -56,6 +56,8 @@ The Dappy brand mark is an original curved SVG. Nordic coast, sail, sea, and car
 
 A separate review sheet contains 12 black-and-white wordmark studies. It is available at `/static/logo-concepts.svg` in the development application. These studies do not replace the current logo. Select at most three concepts before the next design round. See `docs/branding/README.md`.
 
+The wordmark review favored concept 06, with interest in 08 and the idea behind 03. A second sheet therefore tests nine standalone symbols in ripple, open-loop, and compact-fjord families. It is available at `/static/logo-symbol-concepts.svg`. The production logo remains unchanged during review.
+
 The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
 
 The current directory path appears in a prominent location card above the search controls. It uses normal interface text, supports long wrapped paths on small screens, and keeps the Parent action with the location context.

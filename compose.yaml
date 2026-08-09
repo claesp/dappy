@@ -20,6 +20,7 @@ services:
       DAPPY_REQUIRE_TLS: "true"
       DAPPY_DATABASE_PATH: "/var/lib/dappy/dappy.db"
       DAPPY_CERTIFICATE_DIR: "/var/lib/dappy/certificates"
+      DAPPY_SEED_DEVELOPMENT_DATA: "true"
     volumes:
       - ./deploy/tls/dappy:/run/secrets-src:ro
       - dappy-data:/var/lib/dappy

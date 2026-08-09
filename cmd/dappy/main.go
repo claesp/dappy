@@ -14,7 +14,6 @@ import (
 
 	"dappy/internal/database"
 	"dappy/internal/directory"
-	"dappy/internal/management"
 	"dappy/internal/pki"
 	"dappy/internal/web"
 )
@@ -49,30 +48,8 @@ func main() {
 	if baseDN != "" {
 		rootHash := sha256.Sum256([]byte(strings.ToLower(baseDN)))
 		rootID := fmt.Sprintf("directory-%x", rootHash[:8])
-		if err := operationalDB.PutManagedRoot(startupContext, management.ManagedRoot{
-			ID: rootID, Name: "Primary directory root", BaseDN: baseDN,
-		}); err != nil {
+		if err := seedOperationalData(startupContext, operationalDB, baseDN, rootID, envBool("DAPPY_SEED_DEVELOPMENT_DATA")); err != nil {
 			log.Fatal(err)
-		}
-		policies, err := operationalDB.Policies(startupContext, rootID)
-		if err != nil {
-			log.Fatal(err)
-		}
-		if len(policies) == 0 {
-			if err := operationalDB.PutPolicyRevision(startupContext, management.PolicyRevision{
-				Policy: management.Policy{
-					ID: "directory-baseline", Name: "Directory baseline", RootDN: baseDN,
-					Scope: management.ScopeRoot, ScopeDN: baseDN,
-					Settings: []management.Setting{
-						{Key: management.SettingPasscode, Value: "required"},
-						{Key: management.SettingEncryption, Value: "required"},
-						{Key: management.SettingMinimumOSVersion, Value: "17.0"},
-					},
-				},
-				Revision: 1, RootID: rootID, Enabled: true,
-			}); err != nil {
-				log.Fatal(err)
-			}
 		}
 	}
 	server, err := web.New(store, web.WithSecureCookies(envBool("DAPPY_SECURE_COOKIES")), web.WithOperationalStore(operationalDB), web.WithCertificateRepository(certificateRepository))

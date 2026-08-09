@@ -35,6 +35,7 @@ The current release connects to a directory server. It reads the server schema a
 - Editable policy platforms, mappings, and typed settings
 - Shared values and platform-specific policy values
 - Immutable setting changes with inherited Policy revisions
+- Repeatable development policies for multiple roots and scopes
 - Replaceable Apple and Android policy mappings
 - Managed-root administration and stable directory entry links
 - Certificate inventory and administrator audit history
@@ -48,6 +49,8 @@ make run
 ```
 
 Open `http://localhost:8080`.
+
+The Podman configuration sets `DAPPY_SEED_DEVELOPMENT_DATA=true`. A new operational database then receives representative development Policies. Other deployments receive only the primary baseline unless they enable this setting.
 
 Run all checks:
 

@@ -39,6 +39,21 @@ The database starts with these records:
 
 Dappy adds the configured directory base as the first managed root. It also adds one initial baseline policy when the database has no policy for that root. Administrators can add more roots and manage policy revisions in the interface.
 
+## Development seed
+
+Set `DAPPY_SEED_DEVELOPMENT_DATA=true` to seed a new database with representative local data. The included Podman configuration enables this setting.
+
+The seed contains:
+
+- The full directory root and the Nordic Device subtree as managed roots.
+- Root and container Policies.
+- Policies for the first generated Device and its Person owner.
+- Shared values, Apple and Android values, and application lists.
+- A Person value that replaces a matching Device value.
+- A disabled temporary exception.
+
+The seed is repeatable. Dappy adds it only when a managed root has no Policies. It does not overwrite administrator changes. LDAP remains the source for the generated People, Devices, ownership links, and hierarchy.
+
 SQL uses Go's standard `database/sql` package. Queries use parameters and accept a `context.Context`. Schema changes run in transactions. Dappy uses no object-relational mapper and no migration framework.
 
 The setting value column also reads the earlier scalar and list formats. New platform-specific values use a versioned JSON representation in the same column. This preserves existing SQLite databases and does not require a schema migration.

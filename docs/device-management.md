@@ -24,6 +24,8 @@ The Device model is not limited to one form. Future Device metadata can identify
 
 The Device Policy page reads its platform preview tabs from the active catalog. It shows all platforms until Dappy can identify the Device platform. The server-side view can then restrict the page to the matching platform without changing the template.
 
+The local Podman stack seeds Policies that exercise multiple roots, hierarchy inheritance, platform values, lists, and Person-over-Device priority. The first generated Person owns the first generated Device and supplies the final screenshot setting for that Device.
+
 ## Managed directory roots
 
 An organization can have more than one managed directory root. Each policy names its root. A policy applies only to a Device in the same root.

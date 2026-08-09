@@ -18,6 +18,8 @@ Each Policy page has a separate Settings table. Administrators can add, edit, an
 
 Settings support shared values, optional platform overrides, and values that are required for every mapped platform. Typed forms cover true-or-false values, text, whole and decimal numbers, versions, application identifiers, web addresses, dates, date-times, and durations. Lists accept one item per line. Server-side validation matches the selected type.
 
+The Podman stack seeds a repeatable Policy dataset in a new operational database. It has two managed roots and Policies for root, container, Device, Person, and temporary-exception scopes. The data includes lists, Apple and Android values, Person-over-Device precedence, and an example disabled Policy. Other deployments receive only the primary baseline by default.
+
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 
 Policy and Device Policy pages build their platform mapping tabs from the active catalog. One server-rendered tab is shown for each platform. The selected mapping uses a query parameter and does not need JavaScript. Long platform target names and their values use separate flexible columns and cannot overlap. The view helper can restrict output to one platform when Dappy can identify a Device platform.

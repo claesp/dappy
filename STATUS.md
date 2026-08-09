@@ -6,7 +6,9 @@ Last update: 2026-08-09
 
 Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
-Dappy now has a mobile device management foundation. It resolves policies across explicit managed directory roots and previews Apple and Android translations. Each Device has a read-only Management policy page. The policies and adapters use preview data. Dappy does not enroll or control mobile devices yet. See [Mobile device management](docs/mobile-device-management.md).
+Dappy now has a mobile device management foundation. It resolves policies across explicit managed directory roots and previews Apple and Android translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control mobile devices yet. See [Mobile device management](docs/mobile-device-management.md).
+
+Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind MDM repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
@@ -29,6 +31,10 @@ Friendly names use two presentation-only tables. One maps common attributes and 
 Dappy uses `github.com/go-ldap/ldap/v3` version 3.4.14. The package uses the MIT license. The Go standard library has no LDAP client. The package provides tested LDAP encoding, escaping, Bind, search, schema access, and update operations. This value is greater than the maintenance and supply-chain cost of the dependency.
 
 `go.sum` records module checksums. `go mod verify` passes.
+
+### SQLite dependency
+
+Dappy uses `modernc.org/sqlite` version 1.54.0 for its operational database. The Go standard library supplies `database/sql` but no SQLite driver. This driver is CGo-free and uses the BSD 3-Clause license. It keeps the static container build and supports race testing. Its indirect dependency tree is a material cost. Dappy therefore uses no object-relational mapper, query builder, or migration framework.
 
 `govulncheck` reports no reachable vulnerabilities. It reports GO-2026-5932 in the indirect `golang.org/x/crypto/openpgp` package. Dappy and the LDAP client paths used by Dappy do not import or call that package. The advisory has no fixed release because the OpenPGP package is unmaintained. Review this result when the LDAP dependency changes.
 

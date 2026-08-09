@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
@@ -32,6 +33,13 @@ type Server struct {
 	mux                    *http.ServeMux
 	authenticationDisabled bool
 	secureCookies          bool
+	operationalStore       OperationalStore
+}
+
+type OperationalStore interface {
+	mdm.RootRepository
+	mdm.PolicyRepository
+	Ping(context.Context) error
 }
 type pageData struct {
 	Title, Section, Query, Status, Flash string
@@ -85,6 +93,9 @@ func WithSecureCookies(secure bool) Option {
 	return func(s *Server) { s.sessions = auth.NewSessions(8*time.Hour, secure); s.secureCookies = secure }
 }
 func WithAuthenticationDisabled() Option { return func(s *Server) { s.authenticationDisabled = true } }
+func WithOperationalStore(store OperationalStore) Option {
+	return func(s *Server) { s.operationalStore = store }
+}
 
 func New(store directory.Store, options ...Option) (*Server, error) {
 	funcs := template.FuncMap{"initials": initials, "relativeTime": relativeTime, "date": func(t time.Time) string {
@@ -140,10 +151,16 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /directory/{id}/delete", s.directoryDelete)
 	s.mux.HandleFunc("GET /directory-schema", s.schemaPage)
 	s.mux.HandleFunc("GET /server-status", s.serverStatus)
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.store.EntryPage("", nil, directory.PageRequest{Size: 1}); err != nil {
 			http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
 			return
+		}
+		if s.operationalStore != nil {
+			if err := s.operationalStore.Ping(r.Context()); err != nil {
+				http.Error(w, "operational database unavailable", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))
@@ -329,10 +346,32 @@ func (s *Server) computerPolicy(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	rootDN := s.store.Schema().BaseDN
-	policies := previewPolicies(rootDN, device)
+	rootDNs := []string{s.store.Schema().BaseDN}
+	policies := previewPolicies(rootDNs[0], device)
+	if s.operationalStore != nil {
+		roots, err := s.operationalStore.ManagedRoots(r.Context())
+		if err != nil {
+			s.render(w, r, "computer-policy.html", pageData{Title: "Management policy for " + device.Name, Section: "computers", Computer: device, PageError: "Dappy could not read management policies."})
+			return
+		}
+		rootDNs = rootDNs[:0]
+		policies = policies[:0]
+		for _, root := range roots {
+			rootDNs = append(rootDNs, root.BaseDN)
+			revisions, err := s.operationalStore.Policies(r.Context(), root.ID)
+			if err != nil {
+				s.render(w, r, "computer-policy.html", pageData{Title: "Management policy for " + device.Name, Section: "computers", Computer: device, PageError: "Dappy could not read management policies."})
+				return
+			}
+			for _, revision := range revisions {
+				if revision.Enabled {
+					policies = append(policies, revision.Policy)
+				}
+			}
+		}
+	}
 	effective, err := mdm.Resolve(
-		[]string{rootDN},
+		rootDNs,
 		mdm.Device{ID: device.ID, DN: device.DN, OwnerDN: device.Owner},
 		policies,
 	)

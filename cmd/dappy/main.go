@@ -1,7 +1,10 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -9,14 +12,26 @@ import (
 	"strings"
 	"time"
 
+	"dappy/internal/database"
 	"dappy/internal/directory"
+	"dappy/internal/mdm"
 	"dappy/internal/web"
 )
 
 func main() {
 	addr := envOr("DAPPY_ADDR", ":8080")
+	startupContext, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer startupCancel()
+	operationalDB, err := database.OpenSQLite(startupContext, envOr("DAPPY_DATABASE_PATH", "data/dappy.db"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() {
+		if err := operationalDB.Close(); err != nil {
+			log.Printf("close operational database: %v", err)
+		}
+	}()
 	var store directory.Store
-	var err error
 	if ldapURL := os.Getenv("DAPPY_LDAP_URL"); ldapURL != "" {
 		store, err = directory.NewLDAPStore(directory.LDAPConfig{URL: ldapURL, BaseDN: envOr("DAPPY_LDAP_BASE_DN", "dc=example,dc=test"), PeopleDN: os.Getenv("DAPPY_LDAP_PEOPLE_DN"), ComputersDN: os.Getenv("DAPPY_LDAP_COMPUTERS_DN"), BindDN: envOr("DAPPY_LDAP_BIND_DN", "cn=admin,dc=example,dc=test"), BindPassword: os.Getenv("DAPPY_LDAP_BIND_PASSWORD"), AdminDN: os.Getenv("DAPPY_LDAP_ADMIN_DN"), CAFile: os.Getenv("DAPPY_LDAP_CA_FILE"), InsecureSkipVerify: envBool("DAPPY_LDAP_INSECURE_SKIP_VERIFY")})
 	} else {
@@ -25,7 +40,37 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server, err := web.New(store, web.WithSecureCookies(envBool("DAPPY_SECURE_COOKIES")))
+	baseDN := store.Schema().BaseDN
+	if baseDN != "" {
+		rootHash := sha256.Sum256([]byte(strings.ToLower(baseDN)))
+		rootID := fmt.Sprintf("directory-%x", rootHash[:8])
+		if err := operationalDB.PutManagedRoot(startupContext, mdm.ManagedRoot{
+			ID: rootID, Name: "Primary directory root", BaseDN: baseDN,
+		}); err != nil {
+			log.Fatal(err)
+		}
+		policies, err := operationalDB.Policies(startupContext, rootID)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if len(policies) == 0 {
+			if err := operationalDB.PutPolicyRevision(startupContext, mdm.PolicyRevision{
+				Policy: mdm.Policy{
+					ID: "directory-baseline", Name: "Directory baseline", RootDN: baseDN,
+					Scope: mdm.ScopeRoot, ScopeDN: baseDN,
+					Settings: []mdm.Setting{
+						{Key: mdm.SettingPasscode, Value: "required"},
+						{Key: mdm.SettingEncryption, Value: "required"},
+						{Key: mdm.SettingMinimumOSVersion, Value: "17.0"},
+					},
+				},
+				Revision: 1, RootID: rootID, Enabled: true,
+			}); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
+	server, err := web.New(store, web.WithSecureCookies(envBool("DAPPY_SECURE_COOKIES")), web.WithOperationalStore(operationalDB))
 	if err != nil {
 		log.Fatal(err)
 	}

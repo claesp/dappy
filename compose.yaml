@@ -18,8 +18,10 @@ services:
       DAPPY_TLS_KEY_FILE: "/run/dappy/tls.key"
       DAPPY_SECURE_COOKIES: "true"
       DAPPY_REQUIRE_TLS: "true"
+      DAPPY_DATABASE_PATH: "/var/lib/dappy/dappy.db"
     volumes:
       - ./deploy/tls/dappy:/run/secrets-src:ro
+      - dappy-data:/var/lib/dappy
     depends_on:
       ldap:
         condition: service_healthy
@@ -49,3 +51,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+
+volumes:
+  dappy-data:

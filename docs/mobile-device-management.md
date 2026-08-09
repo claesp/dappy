@@ -12,7 +12,7 @@ Open a Device and select **Management policy**. The page shows:
 - A simulated Apple translation.
 - A simulated Android translation.
 
-The current policies are preview data. They prove the inheritance and translation design before Dappy stores real policies.
+The initial baseline policy is stored in the operational database. The platform translations remain previews. They prove the inheritance and translation design before Dappy enrolls a Device.
 
 ## Managed directory roots
 
@@ -39,7 +39,7 @@ A later value replaces an earlier value with the same setting name. The interfac
 
 LDAP remains the source for People, Devices, ownership, groups, and directory structure.
 
-Operational management data must use a separate database. This data includes:
+Operational management data uses a separate SQLite database in this iteration. This data includes:
 
 - Policies and revisions.
 - Enrollment state.
@@ -50,6 +50,8 @@ Operational management data must use a separate database. This data includes:
 - Provider credentials.
 
 Use a stable directory entry identifier, such as `entryUUID`, to link operational data to LDAP. Do not use only a distinguished name. A move in the directory changes the distinguished name.
+
+See [Operational database](operational-database.md).
 
 ## Platform boundary
 

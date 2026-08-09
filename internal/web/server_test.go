@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"dappy/internal/database"
 	"dappy/internal/directory"
+	"dappy/internal/mdm"
 )
 
 type offlineStore struct{ *directory.MemoryStore }
@@ -98,6 +101,41 @@ func TestDeviceManagementPolicyPreview(t *testing.T) {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("policy preview does not contain %q; body = %s", expected, body)
 		}
+	}
+}
+
+func TestDeviceManagementPolicyUsesOperationalDatabase(t *testing.T) {
+	device := directory.Computer{
+		ID: "c-201", DN: "cn=phone-1,ou=Mobile,dc=example,dc=test", Name: "phone-1",
+	}
+	store := policyStore{MemoryStore: directory.NewMemoryStore(), device: device}
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := mdm.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutPolicyRevision(t.Context(), mdm.PolicyRevision{
+		Policy: mdm.Policy{
+			ID: "stored", Name: "Stored policy", RootDN: root.BaseDN,
+			Scope: mdm.ScopeRoot, ScopeDN: root.BaseDN,
+			Settings: []mdm.Setting{{Key: mdm.SettingEncryption, Value: "required"}},
+		},
+		Revision: 1, RootID: root.ID, Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(store, WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/computers/c-201/policy", nil))
+	if body := rec.Body.String(); !strings.Contains(body, "Stored policy") || strings.Contains(body, "Device preview") {
+		t.Fatalf("policy page did not use stored policy: %s", body)
 	}
 }
 

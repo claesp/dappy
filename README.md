@@ -29,6 +29,8 @@ The current release connects to a directory server. It reads the server schema a
 - Unit and HTTP tests
 - Application and directory server container definitions
 - A repeatable scale dataset with more than 1,000 people and matching devices
+- A SQLite operational database for managed roots and policy revisions
+- A certificate manager with local storage and an external issuer boundary
 
 ## Run locally
 
@@ -74,6 +76,8 @@ make container-down
 - [Development guide](docs/development.md)
 - [Directory server development service](docs/directory-server.md)
 - [Mobile device management foundation](docs/mobile-device-management.md)
+- [Operational database](docs/operational-database.md)
+- [Certificate management](docs/certificate-management.md)
 - [Logo design](docs/logo.md)
 - [Interface language](docs/interface-language.md)
 - [Schema-aware interface](docs/schema-discovery.md)

@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 
+mkdir -p /var/lib/dappy
+chown dappy:dappy /var/lib/dappy
+chmod 0700 /var/lib/dappy
+
 if [ -n "${DAPPY_TLS_SOURCE_DIR:-}" ]; then
 	mkdir -p /run/dappy
 	cp "$DAPPY_TLS_SOURCE_DIR/tls.key" /run/dappy/tls.key

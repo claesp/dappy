@@ -1,18 +1,22 @@
-# Mobile device management foundation
+# Device management foundation
 
 ## Status
 
-Dappy has a first mobile device management foundation. It does not enroll or control a device yet.
+Dappy has a first device management foundation. It does not enroll or control a Device yet.
 
 Open a Device and select **Management policy**. The page shows:
 
 - The effective settings for the Device.
 - The policy that supplies each setting.
 - The directory scope for each setting.
-- A simulated Apple translation.
-- A simulated Android translation.
+- An Apple translation preview.
+- An Android translation preview.
 
 The initial baseline policy is stored in the operational database. The platform translations remain previews. They prove the inheritance and translation design before Dappy enrolls a Device.
+
+Dappy now provides policy create, revision, assignment, import, and export pages. A versioned policy catalog maps generic intentions to platform fields. See [Policy catalog and exchange format](policy-catalog.md).
+
+The Device model is not limited to one form. Future Device metadata can identify tablets, laptops, desktops, servers, and other types. The same policy resolver can support Microsoft, Apple, and Linux computer management adapters after their capability catalogs exist.
 
 ## Managed directory roots
 
@@ -89,11 +93,8 @@ References:
 
 ## Next implementation steps
 
-1. Add an operational database and migrations.
-2. Store managed roots and policy revisions.
-3. Link LDAP entries with `entryUUID` when available.
-4. Add policy create, edit, assign, and history pages.
-5. Add a capability catalog for each platform and enrollment mode.
-6. Create an Apple test service with NanoMDM and SCEP.
-7. Select an Android provider or Device Policy Controller approach.
-8. Enroll one test device for each selected platform.
+1. Add enrollment state and command storage.
+2. Create an Apple test service with NanoMDM and SCEP.
+3. Select an Android provider or Device Policy Controller approach.
+4. Enroll one test Device for each selected platform.
+5. Add reviewed capability catalogs for Microsoft, Apple computer, and selected Linux systems.

@@ -6,9 +6,11 @@ Last update: 2026-08-09
 
 Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
-Dappy now has a mobile device management foundation. It resolves policies across explicit managed directory roots and previews Apple and Android translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control mobile devices yet. See [Mobile device management](docs/mobile-device-management.md).
+Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 
-Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind MDM repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.
+Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind Device management repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.
+
+Dappy now has server-rendered administration pages for Device policies, managed roots, the policy catalog, certificate inventory, and audit history. Policies support immutable revisions and portable JSON import and export. The versioned catalog maps generic intentions to Apple and Android fields and can be replaced through a validated JSON import. Stable `entryUUID` links are recorded when an administrator opens a Person or Device.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
@@ -70,7 +72,7 @@ Person, device, Structure, and general entry pages use one compact directory pat
 
 All fixed interface text was reviewed with Simplified Technical English principles. Instructions now use short sentences, direct verbs, and consistent directory terms. Empty states and error messages state the result directly. Text supplied by the directory server remains unchanged. See `docs/interface-language.md`.
 
-The first accessibility review added consistent visible keyboard focus, larger row-action targets, focus-within tree outlines, mobile tree stacking, and horizontally scrollable mobile navigation. A full assistive-technology review is still required.
+The first accessibility review added consistent visible keyboard focus, larger row-action targets, focus-within tree outlines, small-screen tree stacking, and horizontally scrollable small-screen navigation. A full assistive-technology review is still required.
 
 ### TLS
 
@@ -113,7 +115,7 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 ## Known limits
 
 - Sessions are lost when the application restarts.
-- The application does not write an audit log.
+- Audit records cover management administration and focused Person, Device, and directory changes. Authentication events and generic read events are not recorded yet.
 - The generic editor does not rename an existing distinguished name.
 - Binary field values are read-only until a safe editor exists for their syntax.
 - Focused People and Devices pages cover common schemas. Other schemas use the general Directory pages.
@@ -125,6 +127,6 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 1. Test the hierarchy with assistive technology and decide whether to add a multi-branch tree view.
 2. Add entry rename and move operations.
 3. Add role rules for delegated administrators.
-4. Add persistent sessions and audit records.
+4. Add persistent sessions and extend audit coverage to authentication events.
 5. Add a production certificate and secret deployment design.
 6. Add safe editors for selected binary and time syntaxes.

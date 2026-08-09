@@ -5,7 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"dappy/internal/mdm"
+	"dappy/internal/audit"
+	"dappy/internal/management"
 )
 
 func TestSQLiteManagedRootsAndPolicyRevisions(t *testing.T) {
@@ -16,7 +17,7 @@ func TestSQLiteManagedRootsAndPolicyRevisions(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 
-	root := mdm.ManagedRoot{ID: "sweden", Name: "Sweden", BaseDN: "ou=Sweden,dc=example,dc=test"}
+	root := management.ManagedRoot{ID: "sweden", Name: "Sweden", BaseDN: "ou=Sweden,dc=example,dc=test"}
 	if err := db.PutManagedRoot(t.Context(), root); err != nil {
 		t.Fatal(err)
 	}
@@ -29,11 +30,11 @@ func TestSQLiteManagedRootsAndPolicyRevisions(t *testing.T) {
 	}
 
 	for revision, value := range []string{"17.0", "18.0"} {
-		item := mdm.PolicyRevision{
-			Policy: mdm.Policy{
+		item := management.PolicyRevision{
+			Policy: management.Policy{
 				ID: "baseline", Name: "Baseline", RootDN: root.BaseDN,
-				Scope: mdm.ScopeRoot, ScopeDN: root.BaseDN,
-				Settings: []mdm.Setting{{Key: mdm.SettingMinimumOSVersion, Value: value}},
+				Scope: management.ScopeRoot, ScopeDN: root.BaseDN,
+				Settings: []management.Setting{{Key: management.SettingMinimumOSVersion, Value: value}},
 			},
 			Revision: revision + 1, RootID: root.ID, Enabled: true,
 		}
@@ -47,6 +48,37 @@ func TestSQLiteManagedRootsAndPolicyRevisions(t *testing.T) {
 	}
 	if len(policies) != 1 || policies[0].Revision != 2 || policies[0].Policy.Settings[0].Value != "18.0" {
 		t.Fatalf("Policies() = %#v", policies)
+	}
+}
+
+func TestSQLiteOperationalRepositories(t *testing.T) {
+	db, err := OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	link := management.DirectoryLink{EntryUUID: "stable-1", Kind: "device", CurrentDN: "cn=device-1,dc=example,dc=test"}
+	if err := db.PutDirectoryLink(t.Context(), link); err != nil {
+		t.Fatal(err)
+	}
+	links, err := db.DirectoryLinks(t.Context(), "device")
+	if err != nil || len(links) != 1 || links[0].CurrentDN != link.CurrentDN {
+		t.Fatalf("DirectoryLinks() = %#v, %v", links, err)
+	}
+	catalog := management.BuiltInCatalog()
+	if err := db.PutCatalog(t.Context(), catalog); err != nil {
+		t.Fatal(err)
+	}
+	storedCatalog, err := db.Catalog(t.Context())
+	if err != nil || storedCatalog.ID != catalog.ID {
+		t.Fatalf("Catalog() = %#v, %v", storedCatalog, err)
+	}
+	if err := db.Record(t.Context(), audit.Event{Actor: "admin", Action: "create", TargetType: "policy", TargetID: "one", TargetName: "One", Result: "success"}); err != nil {
+		t.Fatal(err)
+	}
+	events, total, err := db.Events(t.Context(), 25, 0)
+	if err != nil || total != 1 || len(events) != 1 || events[0].Actor != "admin" {
+		t.Fatalf("Events() = %#v, %d, %v", events, total, err)
 	}
 }
 

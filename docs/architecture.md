@@ -26,17 +26,19 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 `internal/web` owns routes, validation, templates, and static files.
 
-`internal/mdm` owns root-aware mobile policy inheritance and platform translation. It does not connect to a device management provider.
+`internal/management` owns root-aware Device policy inheritance and platform translation. It does not connect to a device management provider.
 
-`internal/database` implements the operational database with SQLite. The MDM package owns its repository interfaces, so a later database adapter does not expose SQLite to policy code.
+`internal/database` implements the operational database with SQLite. The Device management package owns its repository interfaces, so a later database adapter does not expose SQLite to policy code.
 
 `internal/pki` owns certificate request creation, issuer integration, and certificate storage. Its issuer interface supports a local certificate authority now and an external certificate service later.
 
-## Mobile device management boundary
+`internal/audit` owns the database-independent audit event contract. Administrative policy, root, and catalog changes create audit events.
 
-LDAP supplies People, Devices, ownership, groups, and hierarchy. Mobile management policies and operational state use a separate database. Policies name a managed directory root. The resolver selects the most specific matching root and does not combine policies from different roots.
+## Device management boundary
 
-Apple and Android use separate adapters. The first adapters produce previews only. See `docs/mobile-device-management.md`.
+LDAP supplies People, Devices, ownership, groups, and hierarchy. Device management policies and operational state use a separate database. Policies name a managed directory root. The resolver selects the most specific matching root and does not combine policies from different roots.
+
+Each platform uses a separate adapter. The first Apple and Android adapters produce previews only. See `docs/device-management.md`.
 
 ## Schema boundary
 

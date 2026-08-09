@@ -1,4 +1,4 @@
-package mdm
+package management
 
 import "fmt"
 
@@ -7,6 +7,8 @@ type Platform string
 const (
 	PlatformApple   Platform = "apple"
 	PlatformAndroid Platform = "android"
+	PlatformWindows Platform = "windows"
+	PlatformLinux   Platform = "linux"
 )
 
 type ScopeKind string
@@ -20,6 +22,25 @@ const (
 	ScopeException ScopeKind = "exception"
 )
 
+func (s ScopeKind) Label() string {
+	switch s {
+	case ScopeRoot:
+		return "Managed root"
+	case ScopeContainer:
+		return "Directory container"
+	case ScopeGroup:
+		return "Group"
+	case ScopePerson:
+		return "Person"
+	case ScopeDevice:
+		return "Device"
+	case ScopeException:
+		return "Temporary exception"
+	default:
+		return string(s)
+	}
+}
+
 type SettingKey string
 
 const (
@@ -31,21 +52,37 @@ const (
 )
 
 type Setting struct {
-	Key   SettingKey
-	Value string
+	Key   SettingKey `json:"key"`
+	Value string     `json:"value"`
 }
 
 type Policy struct {
-	ID, Name, RootDN, ScopeID string
-	ScopeDN                   string
-	Scope                     ScopeKind
-	Settings                  []Setting
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	RootDN   string    `json:"root_dn"`
+	ScopeID  string    `json:"scope_id,omitempty"`
+	ScopeDN  string    `json:"scope_dn,omitempty"`
+	Scope    ScopeKind `json:"scope"`
+	Settings []Setting `json:"settings"`
 }
 
 type Device struct {
 	ID, DN, OwnerDN string
 	Groups          []string
+	Type            DeviceType
+	Platform        Platform
 }
+
+type DeviceType string
+
+const (
+	DeviceTypeUnknown DeviceType = "unknown"
+	DeviceTypeTablet  DeviceType = "tablet"
+	DeviceTypeLaptop  DeviceType = "laptop"
+	DeviceTypeDesktop DeviceType = "desktop"
+	DeviceTypeServer  DeviceType = "server"
+	DeviceTypeOther   DeviceType = "other"
+)
 
 type ResolvedSetting struct {
 	Key                     SettingKey

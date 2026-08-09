@@ -46,3 +46,9 @@ The connector must:
 Some external services can create and hold the leaf private key. That needs a separate key-reference design. Dappy must not pretend that a remote key is exportable. Add this mode only when a selected service requires it.
 
 Revocation and certificate revocation list generation are not implemented yet.
+
+## Inventory
+
+The **Certificates** page lists certificate names, purposes, serial numbers, expiry dates, and renewal state. It does not show private keys. A certificate enters **Renew soon** state 30 days before expiry.
+
+An administrator can mark a certificate as revoked. This state appears in the inventory and audit history. It does not publish a certificate revocation list or notify an external certificate authority. Issuance and renewal actions are not connected to the interface yet.

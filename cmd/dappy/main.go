@@ -14,7 +14,8 @@ import (
 
 	"dappy/internal/database"
 	"dappy/internal/directory"
-	"dappy/internal/mdm"
+	"dappy/internal/management"
+	"dappy/internal/pki"
 	"dappy/internal/web"
 )
 
@@ -31,6 +32,10 @@ func main() {
 			log.Printf("close operational database: %v", err)
 		}
 	}()
+	certificateRepository, err := pki.NewFileRepository(envOr("DAPPY_CERTIFICATE_DIR", "data/certificates"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	var store directory.Store
 	if ldapURL := os.Getenv("DAPPY_LDAP_URL"); ldapURL != "" {
 		store, err = directory.NewLDAPStore(directory.LDAPConfig{URL: ldapURL, BaseDN: envOr("DAPPY_LDAP_BASE_DN", "dc=example,dc=test"), PeopleDN: os.Getenv("DAPPY_LDAP_PEOPLE_DN"), ComputersDN: os.Getenv("DAPPY_LDAP_COMPUTERS_DN"), BindDN: envOr("DAPPY_LDAP_BIND_DN", "cn=admin,dc=example,dc=test"), BindPassword: os.Getenv("DAPPY_LDAP_BIND_PASSWORD"), AdminDN: os.Getenv("DAPPY_LDAP_ADMIN_DN"), CAFile: os.Getenv("DAPPY_LDAP_CA_FILE"), InsecureSkipVerify: envBool("DAPPY_LDAP_INSECURE_SKIP_VERIFY")})
@@ -44,7 +49,7 @@ func main() {
 	if baseDN != "" {
 		rootHash := sha256.Sum256([]byte(strings.ToLower(baseDN)))
 		rootID := fmt.Sprintf("directory-%x", rootHash[:8])
-		if err := operationalDB.PutManagedRoot(startupContext, mdm.ManagedRoot{
+		if err := operationalDB.PutManagedRoot(startupContext, management.ManagedRoot{
 			ID: rootID, Name: "Primary directory root", BaseDN: baseDN,
 		}); err != nil {
 			log.Fatal(err)
@@ -54,14 +59,14 @@ func main() {
 			log.Fatal(err)
 		}
 		if len(policies) == 0 {
-			if err := operationalDB.PutPolicyRevision(startupContext, mdm.PolicyRevision{
-				Policy: mdm.Policy{
+			if err := operationalDB.PutPolicyRevision(startupContext, management.PolicyRevision{
+				Policy: management.Policy{
 					ID: "directory-baseline", Name: "Directory baseline", RootDN: baseDN,
-					Scope: mdm.ScopeRoot, ScopeDN: baseDN,
-					Settings: []mdm.Setting{
-						{Key: mdm.SettingPasscode, Value: "required"},
-						{Key: mdm.SettingEncryption, Value: "required"},
-						{Key: mdm.SettingMinimumOSVersion, Value: "17.0"},
+					Scope: management.ScopeRoot, ScopeDN: baseDN,
+					Settings: []management.Setting{
+						{Key: management.SettingPasscode, Value: "required"},
+						{Key: management.SettingEncryption, Value: "required"},
+						{Key: management.SettingMinimumOSVersion, Value: "17.0"},
 					},
 				},
 				Revision: 1, RootID: rootID, Enabled: true,
@@ -70,7 +75,7 @@ func main() {
 			}
 		}
 	}
-	server, err := web.New(store, web.WithSecureCookies(envBool("DAPPY_SECURE_COOKIES")), web.WithOperationalStore(operationalDB))
+	server, err := web.New(store, web.WithSecureCookies(envBool("DAPPY_SECURE_COOKIES")), web.WithOperationalStore(operationalDB), web.WithCertificateRepository(certificateRepository))
 	if err != nil {
 		log.Fatal(err)
 	}

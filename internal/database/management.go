@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"time"
 
-	"dappy/internal/mdm"
+	"dappy/internal/management"
 )
 
 const timeFormat = time.RFC3339Nano
@@ -14,11 +14,11 @@ const timeFormat = time.RFC3339Nano
 var timeNow = time.Now
 
 var (
-	_ mdm.RootRepository   = (*Database)(nil)
-	_ mdm.PolicyRepository = (*Database)(nil)
+	_ management.RootRepository   = (*Database)(nil)
+	_ management.PolicyRepository = (*Database)(nil)
 )
 
-func (d *Database) PutManagedRoot(ctx context.Context, root mdm.ManagedRoot) error {
+func (d *Database) PutManagedRoot(ctx context.Context, root management.ManagedRoot) error {
 	if root.ID == "" || root.Name == "" || root.BaseDN == "" {
 		return errors.New("managed root identifier, name, and base DN are required")
 	}
@@ -34,15 +34,15 @@ func (d *Database) PutManagedRoot(ctx context.Context, root mdm.ManagedRoot) err
 	return nil
 }
 
-func (d *Database) ManagedRoots(ctx context.Context) ([]mdm.ManagedRoot, error) {
+func (d *Database) ManagedRoots(ctx context.Context) ([]management.ManagedRoot, error) {
 	rows, err := d.sql.QueryContext(ctx, `SELECT id, name, base_dn, created_at FROM managed_roots ORDER BY name, id`)
 	if err != nil {
 		return nil, fmt.Errorf("query managed roots: %w", err)
 	}
 	defer rows.Close()
-	roots := []mdm.ManagedRoot{}
+	roots := []management.ManagedRoot{}
 	for rows.Next() {
-		var root mdm.ManagedRoot
+		var root management.ManagedRoot
 		var createdAt string
 		if err := rows.Scan(&root.ID, &root.Name, &root.BaseDN, &createdAt); err != nil {
 			return nil, fmt.Errorf("scan managed root: %w", err)
@@ -59,12 +59,30 @@ func (d *Database) ManagedRoots(ctx context.Context) ([]mdm.ManagedRoot, error) 
 	return roots, nil
 }
 
-func (d *Database) PutPolicyRevision(ctx context.Context, revision mdm.PolicyRevision) error {
+func (d *Database) DeleteManagedRoot(ctx context.Context, id string) error {
+	result, err := d.sql.ExecContext(ctx, `DELETE FROM managed_roots WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete managed root: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("read deleted root count: %w", err)
+	}
+	if count == 0 {
+		return errors.New("managed root not found")
+	}
+	return nil
+}
+
+func (d *Database) PutPolicyRevision(ctx context.Context, revision management.PolicyRevision) error {
 	if revision.Policy.ID == "" || revision.Policy.Name == "" || revision.RootID == "" || revision.Revision < 1 {
 		return errors.New("policy identifier, name, root, and positive revision are required")
 	}
 	if revision.CreatedAt.IsZero() {
 		revision.CreatedAt = timeNow().UTC()
+	}
+	if revision.CreatedBy == "" {
+		revision.CreatedBy = "system"
 	}
 	tx, err := d.sql.BeginTx(ctx, nil)
 	if err != nil {
@@ -72,10 +90,10 @@ func (d *Database) PutPolicyRevision(ctx context.Context, revision mdm.PolicyRev
 	}
 	defer tx.Rollback()
 	_, err = tx.ExecContext(ctx, `INSERT INTO policies
-		(id, revision, name, root_id, scope, scope_dn, scope_id, enabled, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, revision.Policy.ID, revision.Revision,
+		(id, revision, name, root_id, scope, scope_dn, scope_id, enabled, created_at, created_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, revision.Policy.ID, revision.Revision,
 		revision.Policy.Name, revision.RootID, revision.Policy.Scope, revision.Policy.ScopeDN,
-		revision.Policy.ScopeID, revision.Enabled, revision.CreatedAt.Format(timeFormat))
+		revision.Policy.ScopeID, revision.Enabled, revision.CreatedAt.Format(timeFormat), revision.CreatedBy)
 	if err != nil {
 		return fmt.Errorf("store policy revision: %w", err)
 	}
@@ -92,7 +110,7 @@ func (d *Database) PutPolicyRevision(ctx context.Context, revision mdm.PolicyRev
 	return nil
 }
 
-func (d *Database) Policies(ctx context.Context, rootID string) ([]mdm.PolicyRevision, error) {
+func (d *Database) Policies(ctx context.Context, rootID string) ([]management.PolicyRevision, error) {
 	rows, err := d.sql.QueryContext(ctx, `SELECT p.id, p.revision, p.name, r.base_dn, p.scope, p.scope_dn,
 		p.scope_id, p.enabled, p.created_at FROM policies p JOIN managed_roots r ON r.id = p.root_id
 		JOIN (SELECT id, MAX(revision) AS revision FROM policies GROUP BY id) latest
@@ -101,9 +119,9 @@ func (d *Database) Policies(ctx context.Context, rootID string) ([]mdm.PolicyRev
 		return nil, fmt.Errorf("query policies: %w", err)
 	}
 	defer rows.Close()
-	revisions := []mdm.PolicyRevision{}
+	revisions := []management.PolicyRevision{}
 	for rows.Next() {
-		var revision mdm.PolicyRevision
+		var revision management.PolicyRevision
 		var enabled int
 		var createdAt string
 		revision.RootID = rootID
@@ -135,16 +153,57 @@ func (d *Database) Policies(ctx context.Context, rootID string) ([]mdm.PolicyRev
 	return revisions, nil
 }
 
-func (d *Database) policySettings(ctx context.Context, policyID string, revision int) ([]mdm.Setting, error) {
+func (d *Database) PolicyRevisions(ctx context.Context, policyID string) ([]management.PolicyRevision, error) {
+	rows, err := d.sql.QueryContext(ctx, `SELECT p.id, p.revision, p.name, p.root_id, r.base_dn, p.scope,
+		p.scope_dn, p.scope_id, p.enabled, p.created_at, p.created_by FROM policies p JOIN managed_roots r ON r.id = p.root_id
+		WHERE p.id = ? ORDER BY p.revision DESC`, policyID)
+	if err != nil {
+		return nil, fmt.Errorf("query policy revisions: %w", err)
+	}
+	defer rows.Close()
+	revisions := []management.PolicyRevision{}
+	for rows.Next() {
+		var revision management.PolicyRevision
+		var enabled int
+		var createdAt string
+		if err := rows.Scan(&revision.Policy.ID, &revision.Revision, &revision.Policy.Name, &revision.RootID,
+			&revision.Policy.RootDN, &revision.Policy.Scope, &revision.Policy.ScopeDN,
+			&revision.Policy.ScopeID, &enabled, &createdAt, &revision.CreatedBy); err != nil {
+			return nil, fmt.Errorf("scan policy revision: %w", err)
+		}
+		revision.Enabled = enabled == 1
+		revision.CreatedAt, err = time.Parse(timeFormat, createdAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse policy revision time: %w", err)
+		}
+		revisions = append(revisions, revision)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate policy revisions: %w", err)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, fmt.Errorf("close policy revision rows: %w", err)
+	}
+	for index := range revisions {
+		settings, err := d.policySettings(ctx, revisions[index].Policy.ID, revisions[index].Revision)
+		if err != nil {
+			return nil, err
+		}
+		revisions[index].Policy.Settings = settings
+	}
+	return revisions, nil
+}
+
+func (d *Database) policySettings(ctx context.Context, policyID string, revision int) ([]management.Setting, error) {
 	rows, err := d.sql.QueryContext(ctx, `SELECT name, value FROM policy_settings
 		WHERE policy_id = ? AND policy_revision = ? ORDER BY position`, policyID, revision)
 	if err != nil {
 		return nil, fmt.Errorf("query policy settings: %w", err)
 	}
 	defer rows.Close()
-	settings := []mdm.Setting{}
+	settings := []management.Setting{}
 	for rows.Next() {
-		var setting mdm.Setting
+		var setting management.Setting
 		if err := rows.Scan(&setting.Key, &setting.Value); err != nil {
 			return nil, fmt.Errorf("scan policy setting: %w", err)
 		}

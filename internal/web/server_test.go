@@ -13,7 +13,8 @@ import (
 
 	"dappy/internal/database"
 	"dappy/internal/directory"
-	"dappy/internal/mdm"
+	"dappy/internal/management"
+	"dappy/internal/pki"
 )
 
 type offlineStore struct{ *directory.MemoryStore }
@@ -82,11 +83,88 @@ func TestPagesRender(t *testing.T) {
 	}
 }
 
+func TestManagementPagesRender(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{Policy: management.Policy{
+		ID: "baseline", Name: "Baseline", RootDN: root.BaseDN, Scope: management.ScopeRoot,
+		ScopeDN: root.BaseDN, Settings: []management.Setting{{Key: management.SettingPasscode, Value: "required"}},
+	}, Revision: 1, RootID: root.ID, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	certificates, err := pki.NewFileRepository(filepath.Join(t.TempDir(), "certificates"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db), WithCertificateRepository(certificates))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/policies", "/policies/new", "/policies/baseline", "/policies/baseline/edit", "/policy-catalog", "/managed-roots", "/certificates", "/audit"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestPolicyCreateStoresRevisionAndAuditEvent(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := url.Values{
+		"name":                         {"Secure Devices"},
+		"root_id":                      {root.ID},
+		"scope":                        {"root"},
+		"enabled":                      {"true"},
+		"setting.require_passcode":     {"required"},
+		"setting.require_encryption":   {"required"},
+		"setting.minimum_os_version":   {"18.0"},
+		"setting.block_screenshots":    {"true"},
+		"setting.required_application": {""},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/policies", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	policies, err := db.Policies(t.Context(), root.ID)
+	if err != nil || len(policies) != 1 || policies[0].Policy.Name != "Secure Devices" {
+		t.Fatalf("Policies() = %#v, %v", policies, err)
+	}
+	events, total, err := db.Events(t.Context(), 25, 0)
+	if err != nil || total != 1 || events[0].TargetType != "policy" {
+		t.Fatalf("Events() = %#v, %d, %v", events, total, err)
+	}
+}
+
 func TestDeviceManagementPolicyPreview(t *testing.T) {
 	device := directory.Computer{
 		ID:    "c-201",
-		DN:    "cn=phone-1,ou=Mobile,dc=example,dc=test",
-		Name:  "phone-1",
+		DN:    "cn=device-1,ou=ManagedDevices,dc=example,dc=test",
+		Name:  "device-1",
 		Owner: "uid=alex,ou=People,dc=example,dc=test",
 	}
 	store := policyStore{MemoryStore: directory.NewMemoryStore(), device: device}
@@ -106,7 +184,7 @@ func TestDeviceManagementPolicyPreview(t *testing.T) {
 
 func TestDeviceManagementPolicyUsesOperationalDatabase(t *testing.T) {
 	device := directory.Computer{
-		ID: "c-201", DN: "cn=phone-1,ou=Mobile,dc=example,dc=test", Name: "phone-1",
+		ID: "c-201", DN: "cn=device-1,ou=ManagedDevices,dc=example,dc=test", Name: "device-1",
 	}
 	store := policyStore{MemoryStore: directory.NewMemoryStore(), device: device}
 	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
@@ -114,15 +192,15 @@ func TestDeviceManagementPolicyUsesOperationalDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	root := mdm.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
 	if err := db.PutManagedRoot(t.Context(), root); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.PutPolicyRevision(t.Context(), mdm.PolicyRevision{
-		Policy: mdm.Policy{
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{
+		Policy: management.Policy{
 			ID: "stored", Name: "Stored policy", RootDN: root.BaseDN,
-			Scope: mdm.ScopeRoot, ScopeDN: root.BaseDN,
-			Settings: []mdm.Setting{{Key: mdm.SettingEncryption, Value: "required"}},
+			Scope: management.ScopeRoot, ScopeDN: root.BaseDN,
+			Settings: []management.Setting{{Key: management.SettingEncryption, Value: "required"}},
 		},
 		Revision: 1, RootID: root.ID, Enabled: true,
 	}); err != nil {

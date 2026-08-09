@@ -171,3 +171,7 @@ type Store interface {
 type Authenticator interface {
 	Authenticate(identifier, password string) (Identity, error)
 }
+
+type StableEntryFinder interface {
+	EntryByUUID(string) (DirectoryEntry, error)
+}

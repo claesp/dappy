@@ -2,22 +2,28 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
+	"log"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"dappy/internal/audit"
 	"dappy/internal/auth"
 	"dappy/internal/directory"
-	"dappy/internal/mdm"
+	"dappy/internal/management"
+	"dappy/internal/pki"
 
 	"github.com/go-ldap/ldap/v3"
 )
@@ -34,11 +40,15 @@ type Server struct {
 	authenticationDisabled bool
 	secureCookies          bool
 	operationalStore       OperationalStore
+	certificateRepository  pki.Repository
 }
 
 type OperationalStore interface {
-	mdm.RootRepository
-	mdm.PolicyRepository
+	management.RootRepository
+	management.PolicyRepository
+	management.LinkRepository
+	management.CatalogRepository
+	audit.Repository
 	Ping(context.Context) error
 }
 type pageData struct {
@@ -65,8 +75,16 @@ type pageData struct {
 	StructureActions                     []structureAction
 	Pagination                           pagination
 	PageError                            string
-	MDMPolicy                            mdm.EffectivePolicy
-	AppleMDM, AndroidMDM                 mdm.Translation
+	EffectivePolicy                      management.EffectivePolicy
+	AppleTranslation, AndroidTranslation management.Translation
+	ManagedRoots                         []management.ManagedRoot
+	PolicyRevisions                      []management.PolicyRevision
+	PolicyRevision                       management.PolicyRevision
+	Catalog                              management.Catalog
+	CatalogJSON, ImportJSON              string
+	AuditEvents                          []audit.Event
+	DirectoryLinks                       []management.DirectoryLink
+	Certificates                         []certificateView
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
@@ -86,6 +104,11 @@ type directoryPathView struct {
 	Parts []directoryPathPart
 	UpURL string
 }
+type certificateView struct {
+	ID, Name, Purpose, SerialNumber, State string
+	NotAfter, CreatedAt                    time.Time
+	Revoked                                bool
+}
 
 type Option func(*Server)
 
@@ -96,6 +119,9 @@ func WithAuthenticationDisabled() Option { return func(s *Server) { s.authentica
 func WithOperationalStore(store OperationalStore) Option {
 	return func(s *Server) { s.operationalStore = store }
 }
+func WithCertificateRepository(repository pki.Repository) Option {
+	return func(s *Server) { s.certificateRepository = repository }
+}
 
 func New(store directory.Store, options ...Option) (*Server, error) {
 	funcs := template.FuncMap{"initials": initials, "relativeTime": relativeTime, "date": func(t time.Time) string {
@@ -103,7 +129,19 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 			return "Never"
 		}
 		return t.Format("2 Jan 2006")
-	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath}
+	}, "timestamp": func(t time.Time) string {
+		if t.IsZero() {
+			return "Unknown"
+		}
+		return t.Local().Format("2 Jan 2006 15:04:05 MST")
+	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName, "directoryPath": directoryPath, "locationPath": locationPath, "settingValue": func(settings []management.Setting, key management.SettingKey) string {
+		for _, setting := range settings {
+			if setting.Key == key {
+				return setting.Value
+			}
+		}
+		return ""
+	}}
 	t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -151,6 +189,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /directory/{id}/delete", s.directoryDelete)
 	s.mux.HandleFunc("GET /directory-schema", s.schemaPage)
 	s.mux.HandleFunc("GET /server-status", s.serverStatus)
+	s.mux.HandleFunc("GET /policies", s.policies)
+	s.mux.HandleFunc("GET /policies/new", s.policyNew)
+	s.mux.HandleFunc("POST /policies", s.policyCreate)
+	s.mux.HandleFunc("POST /policies/import", s.policyImport)
+	s.mux.HandleFunc("GET /policies/{id}", s.policyDetail)
+	s.mux.HandleFunc("GET /policies/{id}/edit", s.policyEdit)
+	s.mux.HandleFunc("POST /policies/{id}", s.policyUpdate)
+	s.mux.HandleFunc("GET /policies/{id}/export", s.policyExport)
+	s.mux.HandleFunc("GET /policy-catalog", s.policyCatalog)
+	s.mux.HandleFunc("POST /policy-catalog", s.policyCatalogImport)
+	s.mux.HandleFunc("GET /managed-roots", s.managedRoots)
+	s.mux.HandleFunc("POST /managed-roots", s.managedRootCreate)
+	s.mux.HandleFunc("POST /managed-roots/{id}/delete", s.managedRootDelete)
+	s.mux.HandleFunc("POST /managed-roots/check-links", s.checkDirectoryLinks)
+	s.mux.HandleFunc("GET /certificates", s.certificates)
+	s.mux.HandleFunc("POST /certificates/{id}/revoke", s.certificateRevoke)
+	s.mux.HandleFunc("GET /audit", s.auditEvents)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if _, err := s.store.EntryPage("", nil, directory.PageRequest{Size: 1}); err != nil {
 			http.Error(w, "directory unavailable", http.StatusServiceUnavailable)
@@ -225,6 +280,7 @@ func (s *Server) userDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.trackDirectoryLink(r.Context(), v.ID, "person")
 	s.render(w, r, "user-detail.html", pageData{Title: v.DisplayName, Section: "users", User: v, Flash: r.URL.Query().Get("notice")})
 }
 func (s *Server) userNew(w http.ResponseWriter, r *http.Request) {
@@ -290,6 +346,7 @@ func (s *Server) userCreate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: userFromInput(v), PageError: "The server rejected the new person: " + friendlyLDAPError(err)})
 		return
 	}
+	s.recordAudit(r, "create", "person", u.ID, u.DisplayName, "success", u.DN)
 	redirect(w, r, "/users/"+u.ID, "Person created.")
 }
 func (s *Server) userEdit(w http.ResponseWriter, r *http.Request) {
@@ -309,17 +366,21 @@ func (s *Server) userUpdate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "user-form.html", pageData{Title: "Edit " + u.DisplayName, Section: "users", User: u, Errors: e, Editing: true})
 		return
 	}
-	if _, err := s.store.UpdateUser(id, v); err != nil {
+	updated, err := s.store.UpdateUser(id, v)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	s.recordAudit(r, "update", "person", id, updated.DisplayName, "success", updated.DN)
 	redirect(w, r, "/users/"+id, "Person updated.")
 }
 func (s *Server) userDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteUser(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.store.DeleteUser(id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	s.recordAudit(r, "delete", "person", id, "", "success", "")
 	redirect(w, r, "/users", "Person deleted.")
 }
 func (s *Server) computers(w http.ResponseWriter, r *http.Request) {
@@ -337,6 +398,7 @@ func (s *Server) computerDetail(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.trackDirectoryLink(r.Context(), v.ID, "device")
 	s.render(w, r, "computer-detail.html", pageData{Title: v.Name, Section: "computers", Computer: v, Flash: r.URL.Query().Get("notice")})
 }
 
@@ -370,54 +432,450 @@ func (s *Server) computerPolicy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	effective, err := mdm.Resolve(
+	effective, err := management.Resolve(
 		rootDNs,
-		mdm.Device{ID: device.ID, DN: device.DN, OwnerDN: device.Owner},
+		management.Device{ID: device.ID, DN: device.DN, OwnerDN: device.Owner},
 		policies,
 	)
 	data := pageData{Title: "Management policy for " + device.Name, Section: "computers", Computer: device}
 	if err != nil {
 		data.PageError = "Dappy could not calculate a management policy for this device."
 	} else {
-		data.MDMPolicy = effective
-		data.AppleMDM = mdm.Simulate(effective, mdm.PlatformApple)
-		data.AndroidMDM = mdm.Simulate(effective, mdm.PlatformAndroid)
+		data.EffectivePolicy = effective
+		catalog := management.BuiltInCatalog()
+		if s.operationalStore != nil {
+			if stored, catalogErr := s.operationalStore.Catalog(r.Context()); catalogErr == nil {
+				catalog = stored
+			}
+		}
+		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
+		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
 	}
 	s.render(w, r, "computer-policy.html", data)
 }
 
-func previewPolicies(rootDN string, device directory.Computer) []mdm.Policy {
-	policies := []mdm.Policy{
+func (s *Server) policies(w http.ResponseWriter, r *http.Request) {
+	if s.operationalStore == nil {
+		http.Error(w, "Operational storage is unavailable.", http.StatusServiceUnavailable)
+		return
+	}
+	roots, err := s.operationalStore.ManagedRoots(r.Context())
+	data := pageData{Title: "Policies", Section: "policies", ManagedRoots: roots, Flash: r.URL.Query().Get("notice")}
+	if err != nil {
+		data.PageError = "Dappy could not read managed roots."
+	} else {
+		for _, root := range roots {
+			revisions, readErr := s.operationalStore.Policies(r.Context(), root.ID)
+			if readErr != nil {
+				data.PageError = "Dappy could not read policies."
+				break
+			}
+			data.PolicyRevisions = append(data.PolicyRevisions, revisions...)
+		}
+	}
+	s.render(w, r, "policies.html", data)
+}
+
+func (s *Server) policyNew(w http.ResponseWriter, r *http.Request) {
+	s.renderPolicyForm(w, r, management.PolicyRevision{Policy: management.Policy{Scope: management.ScopeRoot}, Enabled: true}, false, nil, "")
+}
+
+func (s *Server) policyCreate(w http.ResponseWriter, r *http.Request) {
+	revision, validation := s.policyInput(r)
+	if len(validation) > 0 {
+		s.renderPolicyForm(w, r, revision, false, validation, "")
+		return
+	}
+	id, err := randomWebID()
+	if err != nil {
+		s.renderPolicyForm(w, r, revision, false, nil, "Dappy could not create a policy identifier.")
+		return
+	}
+	revision.Policy.ID, revision.Revision = id, 1
+	revision.CreatedBy = auditActor(r)
+	if err := s.operationalStore.PutPolicyRevision(r.Context(), revision); err != nil {
+		s.renderPolicyForm(w, r, revision, false, nil, "Dappy could not store the policy.")
+		return
+	}
+	s.recordAudit(r, "create", "policy", id, revision.Policy.Name, "success", "revision 1")
+	redirect(w, r, "/policies/"+id, "Policy created.")
+}
+
+func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
+	revisions, err := s.operationalStore.PolicyRevisions(r.Context(), r.PathValue("id"))
+	if err != nil || len(revisions) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	data := pageData{Title: revisions[0].Policy.Name, Section: "policies", PolicyRevision: revisions[0], PolicyRevisions: revisions, Flash: r.URL.Query().Get("notice")}
+	effective := management.EffectivePolicy{RootDN: revisions[0].Policy.RootDN, Settings: make([]management.ResolvedSetting, 0, len(revisions[0].Policy.Settings))}
+	for _, setting := range revisions[0].Policy.Settings {
+		effective.Settings = append(effective.Settings, management.ResolvedSetting{Key: setting.Key, Value: setting.Value, Policy: revisions[0].Policy.Name, Scope: revisions[0].Policy.Scope, ScopeDN: revisions[0].Policy.ScopeDN})
+	}
+	catalog, catalogErr := s.operationalStore.Catalog(r.Context())
+	if catalogErr == nil {
+		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
+		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
+	}
+	s.render(w, r, "policy-detail.html", data)
+}
+
+func (s *Server) policyEdit(w http.ResponseWriter, r *http.Request) {
+	revisions, err := s.operationalStore.PolicyRevisions(r.Context(), r.PathValue("id"))
+	if err != nil || len(revisions) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	s.renderPolicyForm(w, r, revisions[0], true, nil, "")
+}
+
+func (s *Server) policyUpdate(w http.ResponseWriter, r *http.Request) {
+	existing, err := s.operationalStore.PolicyRevisions(r.Context(), r.PathValue("id"))
+	if err != nil || len(existing) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	revision, validation := s.policyInput(r)
+	revision.Policy.ID = existing[0].Policy.ID
+	revision.Revision = existing[0].Revision + 1
+	revision.CreatedBy = auditActor(r)
+	if len(validation) > 0 {
+		s.renderPolicyForm(w, r, revision, true, validation, "")
+		return
+	}
+	if err := s.operationalStore.PutPolicyRevision(r.Context(), revision); err != nil {
+		s.renderPolicyForm(w, r, revision, true, nil, "Dappy could not store the policy revision.")
+		return
+	}
+	s.recordAudit(r, "revise", "policy", revision.Policy.ID, revision.Policy.Name, "success", fmt.Sprintf("revision %d", revision.Revision))
+	redirect(w, r, "/policies/"+revision.Policy.ID, "Policy revision saved.")
+}
+
+func (s *Server) renderPolicyForm(w http.ResponseWriter, r *http.Request, revision management.PolicyRevision, editing bool, validation map[string]string, pageError string) {
+	roots, _ := s.operationalStore.ManagedRoots(r.Context())
+	catalog, _ := s.operationalStore.Catalog(r.Context())
+	s.render(w, r, "policy-form.html", pageData{Title: "Policy", Section: "policies", PolicyRevision: revision, ManagedRoots: roots, Catalog: catalog, Editing: editing, Errors: validation, PageError: pageError})
+}
+
+func (s *Server) policyInput(r *http.Request) (management.PolicyRevision, map[string]string) {
+	policy := management.Policy{Name: strings.TrimSpace(r.FormValue("name")), Scope: management.ScopeKind(r.FormValue("scope")), ScopeDN: strings.TrimSpace(r.FormValue("scope_dn")), ScopeID: strings.TrimSpace(r.FormValue("scope_id"))}
+	revision := management.PolicyRevision{Policy: policy, RootID: r.FormValue("root_id"), Enabled: r.FormValue("enabled") == "true"}
+	validation := map[string]string{}
+	if policy.Name == "" {
+		validation["name"] = "Enter a policy name."
+	}
+	roots, err := s.operationalStore.ManagedRoots(r.Context())
+	rootIndex := slices.IndexFunc(roots, func(root management.ManagedRoot) bool { return root.ID == revision.RootID })
+	if err != nil || rootIndex < 0 {
+		validation["root_id"] = "Select a managed root."
+	} else {
+		revision.Policy.RootDN = roots[rootIndex].BaseDN
+	}
+	if policy.Scope != management.ScopeRoot && policy.Scope != management.ScopeContainer && policy.Scope != management.ScopeGroup && policy.Scope != management.ScopePerson && policy.Scope != management.ScopeDevice && policy.Scope != management.ScopeException {
+		validation["scope"] = "Select a valid scope."
+	}
+	if policy.Scope == management.ScopeRoot {
+		revision.Policy.ScopeDN = revision.Policy.RootDN
+	} else if policy.Scope == management.ScopeGroup {
+		if policy.ScopeID == "" {
+			validation["scope_id"] = "Enter a group identifier."
+		}
+	} else if policy.ScopeDN == "" {
+		validation["scope_dn"] = "Enter a directory location."
+	}
+	catalog, _ := s.operationalStore.Catalog(r.Context())
+	for _, definition := range catalog.Settings {
+		value := strings.TrimSpace(r.FormValue("setting." + string(definition.Key)))
+		if value == "" {
+			continue
+		}
+		if len(definition.AllowedValues) > 0 && !slices.Contains(definition.AllowedValues, value) {
+			validation["setting."+string(definition.Key)] = "Select a valid value."
+			continue
+		}
+		revision.Policy.Settings = append(revision.Policy.Settings, management.Setting{Key: definition.Key, Value: value})
+	}
+	if len(revision.Policy.Settings) == 0 {
+		validation["settings"] = "Set at least one policy value."
+	}
+	return revision, validation
+}
+
+func (s *Server) policyExport(w http.ResponseWriter, r *http.Request) {
+	revisions, err := s.operationalStore.PolicyRevisions(r.Context(), r.PathValue("id"))
+	if err != nil || len(revisions) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	catalog, _ := s.operationalStore.Catalog(r.Context())
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", `attachment; filename="dappy-policy.json"`)
+	_ = json.NewEncoder(w).Encode(management.PolicyBundle{FormatVersion: management.ExchangeFormatVersion, CatalogID: catalog.ID, ExportedAt: time.Now().UTC(), Policy: revisions[0]})
+}
+
+func (s *Server) policyImport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	var bundle management.PolicyBundle
+	if err := json.Unmarshal([]byte(r.FormValue("document")), &bundle); err != nil || bundle.FormatVersion != management.ExchangeFormatVersion {
+		redirect(w, r, "/policies", "Policy import failed.")
+		return
+	}
+	id, err := randomWebID()
+	if err != nil {
+		http.Error(w, "Policy import failed.", http.StatusInternalServerError)
+		return
+	}
+	bundle.Policy.Policy.ID, bundle.Policy.Revision = id, 1
+	bundle.Policy.CreatedBy = auditActor(r)
+	if err := s.operationalStore.PutPolicyRevision(r.Context(), bundle.Policy); err != nil {
+		redirect(w, r, "/policies", "Policy import failed.")
+		return
+	}
+	s.recordAudit(r, "import", "policy", id, bundle.Policy.Policy.Name, "success", "portable policy document")
+	redirect(w, r, "/policies/"+id, "Policy imported.")
+}
+
+func (s *Server) policyCatalog(w http.ResponseWriter, r *http.Request) {
+	catalog, err := s.operationalStore.Catalog(r.Context())
+	data := pageData{Title: "Policy catalog", Section: "policies", Catalog: catalog, Flash: r.URL.Query().Get("notice")}
+	if err != nil {
+		data.PageError = "Dappy could not read the policy catalog."
+	} else if document, marshalErr := json.MarshalIndent(catalog, "", "  "); marshalErr == nil {
+		data.CatalogJSON = string(document)
+	}
+	s.render(w, r, "policy-catalog.html", data)
+}
+
+func (s *Server) policyCatalogImport(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	catalog, err := management.ParseCatalog([]byte(r.FormValue("document")))
+	if err != nil {
+		s.render(w, r, "policy-catalog.html", pageData{Title: "Policy catalog", Section: "policies", CatalogJSON: r.FormValue("document"), PageError: "The policy catalog is not valid."})
+		return
+	}
+	if err := s.operationalStore.PutCatalog(r.Context(), catalog); err != nil {
+		s.render(w, r, "policy-catalog.html", pageData{Title: "Policy catalog", Section: "policies", CatalogJSON: r.FormValue("document"), PageError: "Dappy could not store the policy catalog."})
+		return
+	}
+	s.recordAudit(r, "import", "policy catalog", catalog.ID, catalog.ID, "success", catalog.Revision)
+	redirect(w, r, "/policy-catalog", "Policy catalog imported.")
+}
+
+func (s *Server) managedRoots(w http.ResponseWriter, r *http.Request) {
+	roots, err := s.operationalStore.ManagedRoots(r.Context())
+	links, linkErr := s.operationalStore.DirectoryLinks(r.Context(), "")
+	data := pageData{Title: "Managed roots", Section: "policies", ManagedRoots: roots, DirectoryLinks: links, Flash: r.URL.Query().Get("notice")}
+	if err != nil || linkErr != nil {
+		data.PageError = "Dappy could not read managed roots."
+	}
+	s.render(w, r, "managed-roots.html", data)
+}
+
+func (s *Server) managedRootCreate(w http.ResponseWriter, r *http.Request) {
+	name, baseDN := strings.TrimSpace(r.FormValue("name")), strings.TrimSpace(r.FormValue("base_dn"))
+	if name == "" || baseDN == "" {
+		s.render(w, r, "managed-roots.html", pageData{Title: "Managed roots", Section: "policies", PageError: "Enter a name and directory root."})
+		return
+	}
+	entryID := base64.RawURLEncoding.EncodeToString([]byte(baseDN))
+	entry, err := s.store.Entry(entryID)
+	if err != nil || !strings.EqualFold(entry.DN, baseDN) {
+		s.render(w, r, "managed-roots.html", pageData{Title: "Managed roots", Section: "policies", PageError: "The directory root does not exist or is not readable."})
+		return
+	}
+	id, err := randomWebID()
+	if err != nil {
+		http.Error(w, "Dappy could not create the managed root.", http.StatusInternalServerError)
+		return
+	}
+	if err := s.operationalStore.PutManagedRoot(r.Context(), management.ManagedRoot{ID: id, Name: name, BaseDN: entry.DN}); err != nil {
+		s.render(w, r, "managed-roots.html", pageData{Title: "Managed roots", Section: "policies", PageError: "Dappy could not store the managed root."})
+		return
+	}
+	s.recordAudit(r, "create", "managed root", id, name, "success", entry.DN)
+	redirect(w, r, "/managed-roots", "Managed root created.")
+}
+
+func (s *Server) managedRootDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.operationalStore.DeleteManagedRoot(r.Context(), id); err != nil {
+		redirect(w, r, "/managed-roots", "Remove policies from this root before you delete it.")
+		return
+	}
+	s.recordAudit(r, "delete", "managed root", id, "", "success", "")
+	redirect(w, r, "/managed-roots", "Managed root deleted.")
+}
+
+func (s *Server) checkDirectoryLinks(w http.ResponseWriter, r *http.Request) {
+	finder, ok := s.store.(directory.StableEntryFinder)
+	if !ok {
+		redirect(w, r, "/managed-roots", "The directory cannot check stable links.")
+		return
+	}
+	links, err := s.operationalStore.DirectoryLinks(r.Context(), "")
+	if err != nil {
+		redirect(w, r, "/managed-roots", "Dappy could not check stable links.")
+		return
+	}
+	missing := 0
+	for _, link := range links {
+		entry, findErr := finder.EntryByUUID(link.EntryUUID)
+		if findErr != nil {
+			missing++
+			_ = s.operationalStore.MarkDirectoryLinkMissing(r.Context(), link.EntryUUID, time.Now())
+			continue
+		}
+		_ = s.operationalStore.PutDirectoryLink(r.Context(), management.DirectoryLink{EntryUUID: link.EntryUUID, Kind: link.Kind, CurrentDN: entry.DN})
+	}
+	s.recordAudit(r, "check", "directory links", "all", "Stable directory links", "success", fmt.Sprintf("%d missing", missing))
+	redirect(w, r, "/managed-roots", fmt.Sprintf("Directory links checked. %d entries are missing or inaccessible.", missing))
+}
+
+func (s *Server) certificates(w http.ResponseWriter, r *http.Request) {
+	data := pageData{Title: "Certificates", Section: "certificates"}
+	if s.certificateRepository == nil {
+		data.PageError = "Certificate storage is not configured."
+	} else {
+		records, err := s.certificateRepository.List(r.Context())
+		if err != nil {
+			data.PageError = "Dappy could not read certificates."
+		} else {
+			now := time.Now()
+			for _, record := range records {
+				state := "Valid"
+				if record.RevokedAt != nil {
+					state = "Revoked"
+				} else if now.After(record.NotAfter) {
+					state = "Expired"
+				} else if record.NotAfter.Sub(now) <= 30*24*time.Hour {
+					state = "Renew soon"
+				}
+				data.Certificates = append(data.Certificates, certificateView{ID: record.ID, Name: record.Name, Purpose: string(record.Purpose), SerialNumber: record.SerialNumber, State: state, NotAfter: record.NotAfter, CreatedAt: record.CreatedAt, Revoked: record.RevokedAt != nil})
+			}
+		}
+	}
+	s.render(w, r, "certificates.html", data)
+}
+
+func (s *Server) certificateRevoke(w http.ResponseWriter, r *http.Request) {
+	if s.certificateRepository == nil {
+		http.Error(w, "Certificate storage is unavailable.", http.StatusServiceUnavailable)
+		return
+	}
+	id := r.PathValue("id")
+	record, err := s.certificateRepository.Get(r.Context(), id)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if err := s.certificateRepository.Revoke(r.Context(), id, time.Now().UTC()); err != nil {
+		redirect(w, r, "/certificates", "Dappy could not mark the certificate as revoked.")
+		return
+	}
+	s.recordAudit(r, "revoke", "certificate", id, record.Name, "success", record.SerialNumber)
+	redirect(w, r, "/certificates", "Certificate marked as revoked.")
+}
+
+func (s *Server) auditEvents(w http.ResponseWriter, r *http.Request) {
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	const pageSize = 25
+	events, total, err := s.operationalStore.Events(r.Context(), pageSize, (page-1)*pageSize)
+	data := pageData{Title: "Audit history", Section: "audit", AuditEvents: events, Pagination: offsetPagination(r, page, pageSize, total)}
+	if err != nil {
+		data.PageError = "Dappy could not read the audit history."
+	}
+	s.render(w, r, "audit.html", data)
+}
+
+func (s *Server) trackDirectoryLink(ctx context.Context, entryID, kind string) {
+	if s.operationalStore == nil {
+		return
+	}
+	entry, err := s.store.Entry(entryID)
+	if err != nil {
+		return
+	}
+	for _, field := range entry.Fields {
+		if strings.EqualFold(field.Name, "entryUUID") && len(field.Values) > 0 && field.Values[0] != "" {
+			_ = s.operationalStore.PutDirectoryLink(ctx, management.DirectoryLink{EntryUUID: field.Values[0], Kind: kind, CurrentDN: entry.DN})
+			return
+		}
+	}
+}
+
+func (s *Server) recordAudit(r *http.Request, action, targetType, targetID, targetName, result, detail string) {
+	if s.operationalStore == nil {
+		return
+	}
+	if err := s.operationalStore.Record(r.Context(), audit.Event{Actor: auditActor(r), Action: action, TargetType: targetType, TargetID: targetID, TargetName: targetName, Result: result, Detail: detail}); err != nil {
+		log.Printf("record audit event: %v", err)
+	}
+}
+
+func auditActor(r *http.Request) string {
+	if session, ok := auth.SessionFromContext(r.Context()); ok && session.Identity.DN != "" {
+		return session.Identity.DN
+	}
+	return "system"
+}
+
+func randomWebID() (string, error) {
+	value := make([]byte, 16)
+	if _, err := rand.Read(value); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(value), nil
+}
+
+func offsetPagination(r *http.Request, page, pageSize, total int) pagination {
+	p := pagination{Page: page, Count: min(pageSize, max(0, total-(page-1)*pageSize)), Total: total}
+	query := r.URL.Query()
+	if page > 1 {
+		query.Set("page", strconv.Itoa(page-1))
+		p.PreviousURL = r.URL.Path + "?" + query.Encode()
+	}
+	if page*pageSize < total {
+		query.Set("page", strconv.Itoa(page+1))
+		p.NextURL = r.URL.Path + "?" + query.Encode()
+	}
+	return p
+}
+
+func previewPolicies(rootDN string, device directory.Computer) []management.Policy {
+	policies := []management.Policy{
 		{
 			ID:      "directory-baseline",
 			Name:    "Directory baseline",
 			RootDN:  rootDN,
-			Scope:   mdm.ScopeRoot,
+			Scope:   management.ScopeRoot,
 			ScopeDN: rootDN,
-			Settings: []mdm.Setting{
-				{Key: mdm.SettingPasscode, Value: "required"},
-				{Key: mdm.SettingEncryption, Value: "required"},
-				{Key: mdm.SettingMinimumOSVersion, Value: "17.0"},
+			Settings: []management.Setting{
+				{Key: management.SettingPasscode, Value: "required"},
+				{Key: management.SettingEncryption, Value: "required"},
+				{Key: management.SettingMinimumOSVersion, Value: "17.0"},
 			},
 		},
 		{
 			ID:       "device-preview",
 			Name:     "Device preview",
 			RootDN:   rootDN,
-			Scope:    mdm.ScopeDevice,
+			Scope:    management.ScopeDevice,
 			ScopeDN:  device.DN,
-			Settings: []mdm.Setting{{Key: mdm.SettingBlockScreenshots, Value: "true"}},
+			Settings: []management.Setting{{Key: management.SettingBlockScreenshots, Value: "true"}},
 		},
 	}
 	if comma := strings.Index(device.DN, ","); comma >= 0 {
 		containerDN := device.DN[comma+1:]
-		policies = append(policies, mdm.Policy{
+		policies = append(policies, management.Policy{
 			ID:       "location-policy",
 			Name:     "Device location policy",
 			RootDN:   rootDN,
-			Scope:    mdm.ScopeContainer,
+			Scope:    management.ScopeContainer,
 			ScopeDN:  containerDN,
-			Settings: []mdm.Setting{{Key: mdm.SettingRequiredApp, Value: "org.example.authenticator"}},
+			Settings: []management.Setting{{Key: management.SettingRequiredApp, Value: "org.example.authenticator"}},
 		})
 	}
 	return policies
@@ -455,6 +913,7 @@ func (s *Server) computerCreate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "computer-form.html", pageData{Title: "Add device", Section: "computers", Computer: computerFromInput(v), PageError: "The server rejected the new device: " + friendlyLDAPError(err), Users: s.store.Users("", "")})
 		return
 	}
+	s.recordAudit(r, "create", "device", c.ID, c.Name, "success", c.DN)
 	redirect(w, r, "/computers/"+c.ID, "Device created.")
 }
 func (s *Server) computerEdit(w http.ResponseWriter, r *http.Request) {
@@ -474,17 +933,21 @@ func (s *Server) computerUpdate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "computer-form.html", pageData{Title: "Edit " + c.Name, Section: "computers", Computer: c, Errors: e, Editing: true, Users: s.store.Users("", "")})
 		return
 	}
-	if _, err := s.store.UpdateComputer(id, v); err != nil {
+	updated, err := s.store.UpdateComputer(id, v)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	s.recordAudit(r, "update", "device", id, updated.Name, "success", updated.DN)
 	redirect(w, r, "/computers/"+id, "Device updated.")
 }
 func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteComputer(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.store.DeleteComputer(id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	s.recordAudit(r, "delete", "device", id, "", "success", "")
 	redirect(w, r, "/computers", "Device deleted.")
 }
 
@@ -676,6 +1139,7 @@ func (s *Server) directoryCreate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "entry-form.html", data)
 		return
 	}
+	s.recordAudit(r, "create", "directory entry", entry.ID, entry.Name, "success", entry.DN)
 	redirect(w, r, "/directory/"+entry.ID, "Directory entry created.")
 }
 func (s *Server) directoryEdit(w http.ResponseWriter, r *http.Request) {
@@ -707,13 +1171,16 @@ func (s *Server) directoryUpdate(w http.ResponseWriter, r *http.Request) {
 		s.render(w, r, "entry-form.html", data)
 		return
 	}
+	s.recordAudit(r, "update", "directory entry", entry.ID, entry.Name, "success", entry.DN)
 	redirect(w, r, "/directory/"+entry.ID, "Directory entry updated.")
 }
 func (s *Server) directoryDelete(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.DeleteEntry(r.PathValue("id")); err != nil {
+	id := r.PathValue("id")
+	if err := s.store.DeleteEntry(id); err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	s.recordAudit(r, "delete", "directory entry", id, "", "success", "")
 	redirect(w, r, "/directory", "Directory entry deleted.")
 }
 func creatableClasses(schema directory.SchemaInfo) []directory.ObjectClass {

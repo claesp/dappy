@@ -69,6 +69,8 @@ type Record struct {
 	NotBefore        time.Time
 	NotAfter         time.Time
 	CreatedAt        time.Time
+	RevokedAt        *time.Time
+	RenewalOf        string
 }
 
 type Issuer interface {
@@ -79,6 +81,7 @@ type Repository interface {
 	Save(context.Context, Record) error
 	Get(context.Context, string) (Record, error)
 	List(context.Context) ([]Record, error)
+	Revoke(context.Context, string, time.Time) error
 }
 
 type Manager struct {

@@ -60,6 +60,9 @@ func (s *MemoryStore) Entry(id string) (DirectoryEntry, error) {
 	}
 	return DirectoryEntry{}, ErrNotFound
 }
+func (s *MemoryStore) EntryByUUID(string) (DirectoryEntry, error) {
+	return DirectoryEntry{}, ErrNotFound
+}
 func (s *MemoryStore) CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error) {
 	return DirectoryEntry{}, errors.New("generic entries are unavailable in the fake store")
 }

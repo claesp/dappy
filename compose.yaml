@@ -19,6 +19,7 @@ services:
       DAPPY_SECURE_COOKIES: "true"
       DAPPY_REQUIRE_TLS: "true"
       DAPPY_DATABASE_PATH: "/var/lib/dappy/dappy.db"
+      DAPPY_CERTIFICATE_DIR: "/var/lib/dappy/certificates"
     volumes:
       - ./deploy/tls/dappy:/run/secrets-src:ro
       - dappy-data:/var/lib/dappy

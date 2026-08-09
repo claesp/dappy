@@ -4,9 +4,9 @@
 
 Standard LDAP schemas can store much of the directory model. RFC 4519 defines the `device` object class. It can contain a serial number, owner, organization, location, and description. LDAP also supplies standard People, groups, and organizational containers.
 
-An LDAP server can load a custom schema. This makes it technically possible to store policies and management records in LDAP. Dappy does not use this approach for operational mobile management data.
+An LDAP server can load a custom schema. This makes it technically possible to store policies and management records in LDAP. Dappy does not use this approach for operational Device management data.
 
-Mobile management needs command queues, retries, enrollment tokens, policy revisions, status reports, and audit events. These records change often and need transactions. Apple also requires a service to keep commands until the device reports a final result. Declarative management needs a persistent synchronization token for each Device and Person.
+Device management needs command queues, retries, enrollment tokens, policy revisions, status reports, and audit events. These records change often and need transactions. Apple also requires a service to keep commands until the Device reports a final result. Declarative management needs a persistent synchronization token for each Device and Person.
 
 Dappy therefore uses this boundary:
 
@@ -32,8 +32,11 @@ The database starts with these records:
 - Immutable policy revisions.
 - Ordered settings for each policy revision.
 - Applied schema versions.
+- Stable directory links.
+- Imported policy catalogs.
+- Administrator audit events.
 
-Dappy adds the configured directory base as the first managed root. It also adds one initial baseline policy when the database has no policy for that root. The repository supports more roots. Root and policy management pages are not available yet.
+Dappy adds the configured directory base as the first managed root. It also adds one initial baseline policy when the database has no policy for that root. Administrators can add more roots and manage policy revisions in the interface.
 
 SQL uses Go's standard `database/sql` package. Queries use parameters and accept a `context.Context`. Schema changes run in transactions. Dappy uses no object-relational mapper and no migration framework.
 
@@ -49,6 +52,6 @@ Use `go mod verify` and `govulncheck` after a dependency change.
 
 ## Database replacement
 
-The `mdm.RootRepository` and `mdm.PolicyRepository` interfaces are independent of SQLite. A later database adapter must implement these interfaces.
+The `management.RootRepository` and `management.PolicyRepository` interfaces are independent of SQLite. A later database adapter must implement these interfaces.
 
 The SQLite implementation is in `internal/database`. Do not expose SQLite types outside this package.

@@ -35,6 +35,34 @@ var migrations = []string{
 		PRIMARY KEY (policy_id, policy_revision, position),
 		FOREIGN KEY (policy_id, policy_revision) REFERENCES policies(id, revision) ON DELETE CASCADE
 	);`,
+	`CREATE TABLE directory_links (
+		entry_uuid TEXT PRIMARY KEY,
+		entry_kind TEXT NOT NULL,
+		current_dn TEXT NOT NULL,
+		last_seen_at TEXT NOT NULL,
+		missing_since TEXT
+	);
+	CREATE INDEX directory_links_kind ON directory_links(entry_kind);
+	CREATE TABLE policy_catalogs (
+		id TEXT NOT NULL,
+		revision TEXT NOT NULL,
+		document TEXT NOT NULL,
+		imported_at TEXT NOT NULL,
+		PRIMARY KEY (id, revision)
+	);
+	CREATE TABLE audit_events (
+		id TEXT PRIMARY KEY,
+		actor TEXT NOT NULL,
+		action TEXT NOT NULL,
+		target_type TEXT NOT NULL,
+		target_id TEXT NOT NULL,
+		target_name TEXT NOT NULL,
+		result TEXT NOT NULL,
+		detail TEXT NOT NULL,
+		created_at TEXT NOT NULL
+	);
+	CREATE INDEX audit_events_created_at ON audit_events(created_at DESC);`,
+	`ALTER TABLE policies ADD COLUMN created_by TEXT NOT NULL DEFAULT 'system';`,
 }
 
 func (d *Database) migrate(ctx context.Context) error {

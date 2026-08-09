@@ -20,13 +20,15 @@ type FileRepository struct {
 }
 
 type fileMetadata struct {
-	ID           string    `json:"id"`
-	Name         string    `json:"name"`
-	Purpose      Purpose   `json:"purpose"`
-	SerialNumber string    `json:"serial_number"`
-	NotBefore    time.Time `json:"not_before"`
-	NotAfter     time.Time `json:"not_after"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Purpose      Purpose    `json:"purpose"`
+	SerialNumber string     `json:"serial_number"`
+	NotBefore    time.Time  `json:"not_before"`
+	NotAfter     time.Time  `json:"not_after"`
+	CreatedAt    time.Time  `json:"created_at"`
+	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
+	RenewalOf    string     `json:"renewal_of,omitempty"`
 }
 
 func NewFileRepository(directory string) (*FileRepository, error) {
@@ -56,6 +58,7 @@ func (r *FileRepository) Save(ctx context.Context, record Record) error {
 	metadata, err := json.MarshalIndent(fileMetadata{
 		ID: record.ID, Name: record.Name, Purpose: record.Purpose, SerialNumber: record.SerialNumber,
 		NotBefore: record.NotBefore, NotAfter: record.NotAfter, CreatedAt: record.CreatedAt,
+		RevokedAt: record.RevokedAt, RenewalOf: record.RenewalOf,
 	}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode certificate metadata: %w", err)
@@ -113,7 +116,58 @@ func (r *FileRepository) Get(ctx context.Context, id string) (Record, error) {
 		CertificatePEM: certificatePEM, CertificateChain: chainPEM, PrivateKeyPEM: privateKeyPEM,
 		SerialNumber: metadata.SerialNumber, NotBefore: metadata.NotBefore,
 		NotAfter: metadata.NotAfter, CreatedAt: metadata.CreatedAt,
+		RevokedAt: metadata.RevokedAt, RenewalOf: metadata.RenewalOf,
 	}, nil
+}
+
+func (r *FileRepository) Revoke(ctx context.Context, id string, revokedAt time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !certificateIDPattern.MatchString(id) {
+		return ErrCertificateNotFound
+	}
+	metadataName := filepath.Join(r.directory, id, "metadata.json")
+	data, err := os.ReadFile(metadataName)
+	if errors.Is(err, os.ErrNotExist) {
+		return ErrCertificateNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("read certificate metadata: %w", err)
+	}
+	var metadata fileMetadata
+	if err := json.Unmarshal(data, &metadata); err != nil {
+		return fmt.Errorf("decode certificate metadata: %w", err)
+	}
+	if revokedAt.IsZero() {
+		revokedAt = time.Now().UTC()
+	}
+	metadata.RevokedAt = &revokedAt
+	data, err = json.MarshalIndent(metadata, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode certificate metadata: %w", err)
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(metadataName), ".metadata-*")
+	if err != nil {
+		return fmt.Errorf("create temporary certificate metadata: %w", err)
+	}
+	temporaryName := temporary.Name()
+	defer os.Remove(temporaryName)
+	if err := temporary.Chmod(0o600); err != nil {
+		_ = temporary.Close()
+		return fmt.Errorf("protect temporary certificate metadata: %w", err)
+	}
+	if _, err := temporary.Write(append(data, '\n')); err != nil {
+		_ = temporary.Close()
+		return fmt.Errorf("write certificate metadata: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return fmt.Errorf("close certificate metadata: %w", err)
+	}
+	if err := os.Rename(temporaryName, metadataName); err != nil {
+		return fmt.Errorf("replace certificate metadata: %w", err)
+	}
+	return nil
 }
 
 func (r *FileRepository) List(ctx context.Context) ([]Record, error) {

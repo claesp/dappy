@@ -590,6 +590,20 @@ func (s *LDAPStore) Entry(id string) (DirectoryEntry, error) {
 	return s.directoryEntry(result.Entries[0]), nil
 }
 
+func (s *LDAPStore) EntryByUUID(entryUUID string) (DirectoryEntry, error) {
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return DirectoryEntry{}, err
+	}
+	defer conn.Close()
+	result, err := conn.Search(ldap.NewSearchRequest(s.config.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 2, 5, false,
+		"(entryUUID="+ldap.EscapeFilter(strings.TrimSpace(entryUUID))+")", []string{"*", "+"}, nil))
+	if err != nil || len(result.Entries) != 1 {
+		return DirectoryEntry{}, ErrNotFound
+	}
+	return s.directoryEntry(result.Entries[0]), nil
+}
+
 func (s *LDAPStore) directoryEntry(entry *ldap.Entry) DirectoryEntry {
 	values := map[string][]string{}
 	for _, attribute := range entry.Attributes {

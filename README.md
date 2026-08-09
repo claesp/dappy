@@ -31,6 +31,10 @@ The current release connects to a directory server. It reads the server schema a
 - A repeatable scale dataset with more than 1,000 people and matching devices
 - A SQLite operational database for managed roots and policy revisions
 - A certificate manager with local storage and an external issuer boundary
+- Versioned Device policy administration with JSON import and export
+- Replaceable Apple and Android policy mappings
+- Managed-root administration and stable directory entry links
+- Certificate inventory and administrator audit history
 
 ## Run locally
 
@@ -75,7 +79,8 @@ make container-down
 - [Architecture](docs/architecture.md)
 - [Development guide](docs/development.md)
 - [Directory server development service](docs/directory-server.md)
-- [Mobile device management foundation](docs/mobile-device-management.md)
+- [Device management foundation](docs/device-management.md)
+- [Policy catalog and exchange format](docs/policy-catalog.md)
 - [Operational database](docs/operational-database.md)
 - [Certificate management](docs/certificate-management.md)
 - [Logo design](docs/logo.md)

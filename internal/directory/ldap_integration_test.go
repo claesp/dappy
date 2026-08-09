@@ -27,6 +27,14 @@ func TestLDAPStoreIntegration(t *testing.T) {
 	if err != nil || adminEntry.DN != identity.DN {
 		t.Fatalf("administrator entry failed: %#v, %v", adminEntry, err)
 	}
+	for _, field := range adminEntry.Fields {
+		if field.Name == "entryUUID" && len(field.Values) > 0 {
+			stableEntry, err := store.EntryByUUID(field.Values[0])
+			if err != nil || stableEntry.DN != adminEntry.DN {
+				t.Fatalf("stable entry lookup failed: %#v, %v", stableEntry, err)
+			}
+		}
+	}
 	serverInfo, err := store.ServerInfo()
 	if err != nil || !serverInfo.Online || serverInfo.Name == "" || len(serverInfo.Sections) != 2 {
 		t.Fatalf("server information failed: %#v, %v", serverInfo, err)

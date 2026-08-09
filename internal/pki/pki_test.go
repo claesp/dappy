@@ -56,6 +56,13 @@ func TestManagerIssuesAndStoresCertificate(t *testing.T) {
 	if keyInfo.Mode().Perm() != 0o600 {
 		t.Fatalf("private key permissions = %o, want 600", keyInfo.Mode().Perm())
 	}
+	if err := repository.Revoke(t.Context(), record.ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := repository.Get(t.Context(), record.ID)
+	if err != nil || revoked.RevokedAt == nil {
+		t.Fatalf("revoked certificate = %#v, %v", revoked, err)
+	}
 }
 
 func TestLocalIssuerRejectsExcessiveValidity(t *testing.T) {

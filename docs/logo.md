@@ -26,6 +26,6 @@ The mark follows these rules:
 
 ## Use
 
-The source file is `internal/web/static/dappy-mark.svg`. The interface uses it as the brand mark on the sign-in page, desktop navigation, and mobile navigation.
+The source file is `internal/web/static/dappy-mark.svg`. The interface uses it as the brand mark on the sign-in page, desktop navigation, and small-screen navigation.
 
 Keep clear space around the tile. Do not add another accent color. Do not make the main curves thinner. The mark must remain readable at 34 pixels.

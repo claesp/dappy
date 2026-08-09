@@ -12,10 +12,12 @@ The current release connects to a directory server. It reads the server schema a
 - View, create, edit, and delete people
 - View, create, edit, and delete computers
 - Focused management for organizational units, organizations, and domains
+- Bounded one-level navigation for large organizational hierarchies
 - Responsive and accessible server-rendered interface
 - Input validation and basic HTTP security headers
 - Directory administrator sign-in
 - Clickable administrator entry and live LDAP server status
+- Conditional server-software identity when the server reports it
 - Secure server-side sessions and form protection
 - Live schema discovery and a generic entry editor
 - Naming, content, and placement rules when the LDAP server publishes them

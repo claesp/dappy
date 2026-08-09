@@ -49,13 +49,18 @@ type pageData struct {
 	AuxClasses                           []directory.ObjectClass
 	SelectedClasses                      []string
 	NamingAttributes                     []string
-	OrganizationalUnits, Organizations   []directory.DirectoryEntry
+	StructureNodes                       []structureNode
+	StructureParent, StructureUpURL      string
 	StructureActions                     []structureAction
 	Pagination                           pagination
 	PageError                            string
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
+type structureNode struct {
+	directory.DirectoryEntry
+	BrowseURL, Kind string
+}
 type pagination struct {
 	Page, Count, Total   int
 	PreviousURL, NextURL string
@@ -380,19 +385,27 @@ func (s *Server) serverStatus(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "server-status.html", data)
 }
 func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
-	page, err := s.store.EntryPage(r.URL.Query().Get("q"), []string{"organizationalUnit", "organization", "domain", "dcObject"}, directoryPageRequest(r))
-	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice")}
+	parentDN := strings.TrimSpace(r.URL.Query().Get("parent"))
+	if parentDN == "" {
+		parentDN = s.store.Schema().BaseDN
+	}
+	page, err := s.store.ChildEntryPage(parentDN, r.URL.Query().Get("q"), []string{"organizationalUnit", "organization", "domain", "dcObject"}, directoryPageRequest(r))
+	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice"), StructureParent: parentDN}
 	data.Pagination = paginationFor(r, page.NextCookie, len(page.Items), page.Total)
 	if err != nil {
 		data.PageError = "The directory structure could not be read."
 	} else {
 		for _, entry := range page.Items {
-			switch {
-			case hasClass(entry.ObjectClasses, "organizationalUnit"):
-				data.OrganizationalUnits = append(data.OrganizationalUnits, entry)
-			case hasClass(entry.ObjectClasses, "organization") || hasClass(entry.ObjectClasses, "dcObject") || hasClass(entry.ObjectClasses, "domain"):
-				data.Organizations = append(data.Organizations, entry)
+			kind := "Organization"
+			if hasClass(entry.ObjectClasses, "organizationalUnit") {
+				kind = "Organizational unit"
 			}
+			data.StructureNodes = append(data.StructureNodes, structureNode{DirectoryEntry: entry, BrowseURL: "/structure?parent=" + url.QueryEscape(entry.DN), Kind: kind})
+		}
+	}
+	if !strings.EqualFold(parentDN, s.store.Schema().BaseDN) {
+		if comma := strings.Index(parentDN, ","); comma >= 0 {
+			data.StructureUpURL = "/structure?parent=" + url.QueryEscape(parentDN[comma+1:])
 		}
 	}
 	schema := s.store.Schema()

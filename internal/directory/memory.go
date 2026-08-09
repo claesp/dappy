@@ -51,6 +51,9 @@ func (s *MemoryStore) Entries(query string) ([]DirectoryEntry, error) { return n
 func (s *MemoryStore) EntryPage(string, []string, PageRequest) (Page[DirectoryEntry], error) {
 	return Page[DirectoryEntry]{}, nil
 }
+func (s *MemoryStore) ChildEntryPage(string, string, []string, PageRequest) (Page[DirectoryEntry], error) {
+	return Page[DirectoryEntry]{}, nil
+}
 func (s *MemoryStore) Entry(id string) (DirectoryEntry, error) {
 	if id == "admin" {
 		return DirectoryEntry{ID: "admin", DN: "cn=admin,fake", Name: "Directory administrator", ObjectClasses: []string{"organizationalRole"}, Fields: []EntryField{{Name: "cn", Label: "Name", Values: []string{"Directory administrator"}}}}, nil

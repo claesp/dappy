@@ -42,11 +42,17 @@ The authenticated identity includes the encoded LDAP entry ID. The sidebar profi
 
 The directory indicator performs a live LDAP read. It links to a protected status page with Root DSE values, directory-base values, connection metadata, and schema counts. Dappy uses a reported vendor name, organization, or domain component as the display name. A failed read changes the indicator to **Offline**. Password attributes are not displayed.
 
+The status page uses `vendorName` and `vendorVersion` only when the root server entry reports them. It shows the reported software value in the summary. It says **reported by OpenLDAP** only when one of those self-reported values contains `OpenLDAP`. It does not infer server software from ports, schema, controls, image names, or configuration. The included development server does not currently publish either vendor field, so its page keeps the generic wording.
+
 ### Interface language and visual direction
 
 The interface describes the system as a **directory**, **server**, or **database**. It does not expose the development server product name. Protocol and schema names remain visible only when they help an administrator understand exact server data.
 
 The visual design follows the main patterns seen in ChatGPT Learn on 2026-08-09: a white content canvas, a quiet light navigation area, thin borders, restrained shadows, generous spacing, rounded controls, compact navigation, and black primary actions. Dappy adds stable entity colors: violet for people, green for computers, amber for structure, and blue for general directory data. The interface remains server-rendered and does not require JavaScript.
+
+The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
+
+The first accessibility review added consistent visible keyboard focus, larger row-action targets, focus-within tree outlines, mobile tree stacking, and horizontally scrollable mobile navigation. A full assistive-technology review is still required.
 
 ### TLS
 
@@ -94,14 +100,13 @@ LDAP paging cookies can be connection-specific. Dappy replays earlier pages on o
 - Binary field values are read-only until a safe editor exists for their syntax.
 - Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
 - The development server image is old and must be replaced or reviewed before production use.
-- The Structure page does not yet present organizational units as a tree.
+- The Structure page is a bounded hierarchy browser, but it does not yet show sibling branches at the same time.
 
 ## Next work
 
-1. Design a scalable organizational tree with bounded LDAP queries and the new entity colors.
-2. Run an accessibility review for color contrast, focus state, keyboard use, and small screens.
-3. Add entry rename and move operations.
-4. Add role rules for delegated administrators.
-5. Add persistent sessions and audit records.
-6. Add a production certificate and secret deployment design.
-7. Add safe editors for selected binary and time syntaxes.
+1. Test the hierarchy with assistive technology and decide whether to add a multi-branch tree view.
+2. Add entry rename and move operations.
+3. Add role rules for delegated administrators.
+4. Add persistent sessions and audit records.
+5. Add a production certificate and secret deployment design.
+6. Add safe editors for selected binary and time syntaxes.

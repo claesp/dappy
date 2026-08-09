@@ -117,6 +117,8 @@ type Identity struct {
 
 type ServerInfo struct {
 	Name, URL, BaseDN, SchemaDN string
+	Software                    string
+	IsOpenLDAP                  bool
 	Online                      bool
 	Sections                    []ServerSection
 }
@@ -158,6 +160,7 @@ type Store interface {
 	Schema() SchemaInfo
 	Entries(string) ([]DirectoryEntry, error)
 	EntryPage(string, []string, PageRequest) (Page[DirectoryEntry], error)
+	ChildEntryPage(string, string, []string, PageRequest) (Page[DirectoryEntry], error)
 	Entry(string) (DirectoryEntry, error)
 	CreateEntry(string, []string, string, map[string][]string) (DirectoryEntry, error)
 	UpdateEntry(string, map[string][]string) (DirectoryEntry, error)

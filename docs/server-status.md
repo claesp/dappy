@@ -32,6 +32,10 @@ Dappy does not show `userPassword` values. The page requires an authenticated ad
 
 Root DSE values can include supported LDAP versions, controls, extensions, SASL mechanisms, naming contexts, and server-specific features. Each LDAP server can report a different set of fields.
 
+## Server software
+
+Dappy shows server software only when the root server entry supplies `vendorName` or `vendorVersion`. The section caption uses “reported by OpenLDAP” only when one of those values names OpenLDAP. Dappy does not guess the software from schemas, ports, controls, or deployment settings.
+
 ## Administrator entry
 
 Select the administrator profile at the lower left to open its normal directory entry page. The development bootstrap stores `cn=admin,dc=example,dc=test` as an `organizationalRole` entry. The server still controls its administrator password through the Root DN configuration.

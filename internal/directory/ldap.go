@@ -76,11 +76,23 @@ func (s *LDAPStore) ServerInfo() (ServerInfo, error) {
 		return ServerInfo{}, errors.New("directory base information is unavailable")
 	}
 	rootEntry, baseEntry := rootResult.Entries[0], baseResult.Entries[0]
-	name := first(rootEntry.GetAttributeValue("vendorName"), baseEntry.GetAttributeValue("o"), baseEntry.GetAttributeValue("dc"), "Directory server")
+	vendorName := strings.TrimSpace(rootEntry.GetAttributeValue("vendorName"))
+	vendorVersion := strings.TrimSpace(rootEntry.GetAttributeValue("vendorVersion"))
+	software := strings.TrimSpace(strings.Join([]string{vendorName, vendorVersion}, " "))
+	name := first(vendorName, baseEntry.GetAttributeValue("o"), baseEntry.GetAttributeValue("dc"), "Directory server")
 	return ServerInfo{
-		Name: name, URL: s.config.URL, BaseDN: s.config.BaseDN, SchemaDN: s.schema.SchemaDN, Online: true,
+		Name: name, URL: s.config.URL, BaseDN: s.config.BaseDN, SchemaDN: s.schema.SchemaDN, Software: software, IsOpenLDAP: selfReportsOpenLDAP(vendorName, vendorVersion), Online: true,
 		Sections: []ServerSection{serverSection("LDAP server information", rootEntry), serverSection("Directory base information", baseEntry)},
 	}, nil
+}
+
+func selfReportsOpenLDAP(values ...string) bool {
+	for _, value := range values {
+		if strings.Contains(strings.ToLower(value), "openldap") {
+			return true
+		}
+	}
+	return false
 }
 
 func serverSection(name string, entry *ldap.Entry) ServerSection {
@@ -468,6 +480,23 @@ func (s *LDAPStore) Entries(query string) ([]DirectoryEntry, error) {
 }
 
 func (s *LDAPStore) EntryPage(query string, classes []string, pageRequest PageRequest) (Page[DirectoryEntry], error) {
+	return s.entryPage(s.config.BaseDN, ldap.ScopeWholeSubtree, query, classes, pageRequest)
+}
+
+func (s *LDAPStore) ChildEntryPage(parentDN, query string, classes []string, pageRequest PageRequest) (Page[DirectoryEntry], error) {
+	parentDN = strings.TrimSpace(parentDN)
+	if parentDN == "" {
+		parentDN = s.config.BaseDN
+	}
+	base := strings.ToLower(s.config.BaseDN)
+	parent := strings.ToLower(parentDN)
+	if parent != base && !strings.HasSuffix(parent, ","+base) {
+		return Page[DirectoryEntry]{}, errors.New("directory location is outside the configured base")
+	}
+	return s.entryPage(parentDN, ldap.ScopeSingleLevel, query, classes, pageRequest)
+}
+
+func (s *LDAPStore) entryPage(baseDN string, scope int, query string, classes []string, pageRequest PageRequest) (Page[DirectoryEntry], error) {
 	var classFilters []string
 	for _, class := range classes {
 		classFilters = append(classFilters, "(objectClass="+ldap.EscapeFilter(class)+")")
@@ -484,7 +513,7 @@ func (s *LDAPStore) EntryPage(query string, classes []string, pageRequest PageRe
 		searchFilter := fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(o=*%s*)(dc=*%s*)(description=*%s*))", escaped, escaped, escaped, escaped, escaped, escaped)
 		filter = "(&" + classFilter + searchFilter + ")"
 	}
-	result, nextCookie, total, err := s.pagedSearch(s.config.BaseDN, filter, []string{"*", "+"}, pageRequest)
+	result, nextCookie, total, err := s.pagedSearchWithScope(baseDN, scope, filter, []string{"*", "+"}, pageRequest)
 	if err != nil {
 		return Page[DirectoryEntry]{}, err
 	}
@@ -497,6 +526,10 @@ func (s *LDAPStore) EntryPage(query string, classes []string, pageRequest PageRe
 }
 
 func (s *LDAPStore) pagedSearch(baseDN, filter string, attributes []string, pageRequest PageRequest) (*ldap.SearchResult, []byte, int, error) {
+	return s.pagedSearchWithScope(baseDN, ldap.ScopeWholeSubtree, filter, attributes, pageRequest)
+}
+
+func (s *LDAPStore) pagedSearchWithScope(baseDN string, scope int, filter string, attributes []string, pageRequest PageRequest) (*ldap.SearchResult, []byte, int, error) {
 	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
 	if err != nil {
 		return nil, nil, 0, err
@@ -516,7 +549,7 @@ func (s *LDAPStore) pagedSearch(baseDN, filter string, attributes []string, page
 	control := ldap.NewControlPaging(size)
 	targetPage := offset / int(size)
 	for pageIndex := 0; ; pageIndex++ {
-		request := ldap.NewSearchRequest(baseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, filter, attributes, []ldap.Control{control})
+		request := ldap.NewSearchRequest(baseDN, scope, ldap.NeverDerefAliases, 0, 15, false, filter, attributes, []ldap.Control{control})
 		result, searchErr := conn.Search(request)
 		if searchErr != nil {
 			return nil, nil, 0, searchErr

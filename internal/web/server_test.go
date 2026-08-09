@@ -13,8 +13,20 @@ import (
 
 type offlineStore struct{ *directory.MemoryStore }
 
+type identifiedStore struct {
+	*directory.MemoryStore
+	openLDAP bool
+}
+
 func (offlineStore) ServerInfo() (directory.ServerInfo, error) {
 	return directory.ServerInfo{}, errors.New("directory unavailable")
+}
+
+func (s identifiedStore) ServerInfo() (directory.ServerInfo, error) {
+	info, err := s.MemoryStore.ServerInfo()
+	info.Software = "OpenLDAP 2.6"
+	info.IsOpenLDAP = s.openLDAP
+	return info, err
 }
 
 func testServer(t *testing.T) *Server {
@@ -61,6 +73,30 @@ func TestServerStatusShowsOffline(t *testing.T) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/server-status", nil))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Offline") || !strings.Contains(rec.Body.String(), "could not read") {
 		t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestServerStatusUsesSelfReportedSoftwareName(t *testing.T) {
+	tests := []struct {
+		name     string
+		openLDAP bool
+		want     string
+	}{
+		{name: "identified as OpenLDAP", openLDAP: true, want: "Values reported by OpenLDAP"},
+		{name: "not identified", want: "Values reported by the server"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			s, err := New(identifiedStore{MemoryStore: directory.NewMemoryStore(), openLDAP: test.openLDAP}, WithAuthenticationDisabled())
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/server-status", nil))
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), test.want) || !strings.Contains(rec.Body.String(), "Server software") {
+				t.Fatalf("status = %d; body does not contain %q", rec.Code, test.want)
+			}
+		})
 	}
 }
 

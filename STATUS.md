@@ -18,7 +18,9 @@ The three DIT rule sets are optional. The included OpenLDAP server does not publ
 
 Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
-Focused People and Computers pages are convenience views. They use `inetOrgPerson`, `posixAccount`, `device`, and `ipHost` only when the server reports those classes. The general Directory pages support other structural and auxiliary classes.
+Focused People, Computers, and Structure pages are convenience views. They use well-known classes only when the server reports them. The Structure page covers `organizationalUnit`, `organization`, `domain`, and `dcObject`. The general Directory pages support other structural and auxiliary classes.
+
+Friendly names use two presentation-only tables. One maps common attributes and schema names to clear terms. The other preserves known abbreviations such as LDAP, DSE, RFC, CRL, IP, NIS, and PKI. Neither table changes LDAP names or schema behavior.
 
 ### LDAP dependency
 
@@ -55,6 +57,7 @@ Dappy uses a configured bind account for directory reads and writes after login.
 - Optional naming, content, and placement rule handling
 - Protection for server-controlled and unsupported binary fields
 - Focused people and computer workflows backed by OpenLDAP
+- Focused organizational unit, organization, and domain workflow
 - Container health and live integration tests
 - Local development PKI, HTTPS, and verified LDAPS
 - Unit, HTTP, race, vet, and module-integrity checks

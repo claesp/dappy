@@ -13,27 +13,94 @@ var friendlyAttributes = map[string]string{
 	"homedirectory": "Home folder", "loginshell": "Login shell", "iphostnumber": "Network address", "macaddress": "Hardware address",
 	"serialnumber": "Serial number", "owner": "Owner", "manager": "Manager", "l": "Location", "ou": "Team or unit", "o": "Organization",
 	"userpassword": "Password", "objectclass": "Entry types", "member": "Members", "uniquemember": "Members",
+	"dc": "Domain component", "associateddomain": "Domain name", "street": "Street address", "postalcode": "Postal code",
+}
+
+var friendlySchemaNames = map[string]string{
+	"dcobject":           "Domain component object",
+	"ditcontentrules":    "DIT content rules",
+	"ditstructurerules":  "DIT structure rules",
+	"inetorgperson":      "Internet organization person",
+	"ldapsyntaxes":       "LDAP syntaxes",
+	"nisdomainobject":    "NIS domain object",
+	"organizationalunit": "Organizational unit",
+}
+
+var knownAbbreviations = map[string]string{
+	"ca": "CA", "crl": "CRL", "dc": "DC", "dit": "DIT", "dn": "DN", "dns": "DNS", "dse": "DSE",
+	"gid": "GID", "http": "HTTP", "https": "HTTPS", "ip": "IP", "ldap": "LDAP", "ldaps": "LDAPS",
+	"ldif": "LDIF", "nis": "NIS", "oid": "OID", "pki": "PKI", "rfc": "RFC", "sasl": "SASL",
+	"ssl": "SSL", "tls": "TLS", "uid": "UID", "uri": "URI", "url": "URL", "uuid": "UUID",
 }
 
 func FriendlyName(name string) string {
-	if label, ok := friendlyAttributes[strings.ToLower(name)]; ok {
+	key := strings.ToLower(name)
+	if label, ok := friendlyAttributes[key]; ok {
 		return label
 	}
-	var output []rune
-	for index, value := range name {
-		if index > 0 && unicode.IsUpper(value) {
-			output = append(output, ' ')
-			value = unicode.ToLower(value)
-		}
-		output = append(output, value)
+	words := splitIdentifier(name)
+	if label, ok := friendlySchemaNames[strings.ToLower(strings.Join(words, ""))]; ok {
+		return label
 	}
-	label := strings.TrimSpace(string(output))
+	for index := 0; index < len(words); index++ {
+		for width := min(3, len(words)-index); width > 1; width-- {
+			joined := strings.ToLower(strings.Join(words[index:index+width], ""))
+			if abbreviation, ok := knownAbbreviations[joined]; ok {
+				words[index] = abbreviation
+				words = append(words[:index+1], words[index+width:]...)
+				break
+			}
+		}
+		if abbreviation, ok := knownAbbreviations[strings.ToLower(words[index])]; ok {
+			words[index] = abbreviation
+		} else {
+			words[index] = strings.ToLower(words[index])
+		}
+	}
+	label := strings.TrimSpace(strings.Join(words, " "))
 	if label == "" {
 		return "Unnamed field"
 	}
 	runes := []rune(label)
 	runes[0] = unicode.ToUpper(runes[0])
 	return string(runes)
+}
+
+func splitIdentifier(name string) []string {
+	runes := []rune(strings.TrimSpace(name))
+	if len(runes) == 0 {
+		return nil
+	}
+	start := 0
+	var words []string
+	for index := 1; index < len(runes); index++ {
+		currentUpper := unicode.IsUpper(runes[index])
+		previousLower := unicode.IsLower(runes[index-1]) || unicode.IsDigit(runes[index-1])
+		nextLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
+		if unicode.IsSpace(runes[index]) || runes[index] == '-' || runes[index] == '_' || (currentUpper && (previousLower || nextLower)) {
+			if word := strings.TrimSpace(string(runes[start:index])); word != "" {
+				words = append(words, word)
+			}
+			if unicode.IsSpace(runes[index]) || runes[index] == '-' || runes[index] == '_' {
+				start = index + 1
+			} else {
+				start = index
+			}
+		}
+	}
+	if word := strings.TrimSpace(string(runes[start:])); word != "" {
+		words = append(words, word)
+	}
+	return words
+}
+
+func HasObjectClass(schema SchemaInfo, name, kind string) bool {
+	for _, class := range schema.ObjectClasses {
+		if !class.Obsolete && strings.EqualFold(class.Name, name) && (kind == "" || strings.EqualFold(class.Kind, kind)) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseObjectClass(definition string) ObjectClass {

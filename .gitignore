@@ -1,5 +1,5 @@
 /dappy
 /coverage.out
 /.env
-/.DS_Store
+.DS_Store
 /deploy/tls/

@@ -46,9 +46,12 @@ type pageData struct {
 	AuxClasses                           []directory.ObjectClass
 	SelectedClasses                      []string
 	NamingAttributes                     []string
+	OrganizationalUnits, Organizations   []directory.DirectoryEntry
+	StructureActions                     []structureAction
 	PageError                            string
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
+type structureAction struct{ Label, URL string }
 
 type Option func(*Server)
 
@@ -100,6 +103,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /computers/{id}/edit", s.computerEdit)
 	s.mux.HandleFunc("POST /computers/{id}", s.computerUpdate)
 	s.mux.HandleFunc("POST /computers/{id}/delete", s.computerDelete)
+	s.mux.HandleFunc("GET /structure", s.structure)
 	s.mux.HandleFunc("GET /directory", s.directoryEntries)
 	s.mux.HandleFunc("GET /directory/new", s.directoryNew)
 	s.mux.HandleFunc("POST /directory", s.directoryCreate)
@@ -340,6 +344,44 @@ func (s *Server) computerDelete(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) schemaPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "schema.html", pageData{Title: "Directory fields", Section: "schema"})
+}
+func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
+	entries, err := s.store.Entries(r.URL.Query().Get("q"))
+	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice")}
+	if err != nil {
+		data.PageError = "The directory structure could not be read."
+	} else {
+		for _, entry := range entries {
+			switch {
+			case hasClass(entry.ObjectClasses, "organizationalUnit"):
+				data.OrganizationalUnits = append(data.OrganizationalUnits, entry)
+			case hasClass(entry.ObjectClasses, "organization") || hasClass(entry.ObjectClasses, "dcObject") || hasClass(entry.ObjectClasses, "domain"):
+				data.Organizations = append(data.Organizations, entry)
+			}
+		}
+	}
+	schema := s.store.Schema()
+	if directory.HasObjectClass(schema, "organizationalUnit", "STRUCTURAL") {
+		data.StructureActions = append(data.StructureActions, structureAction{Label: "Add organizational unit", URL: "/directory/new?class=organizationalUnit"})
+	}
+	if directory.HasObjectClass(schema, "organization", "STRUCTURAL") {
+		data.StructureActions = append(data.StructureActions, structureAction{Label: "Add organization", URL: "/directory/new?class=organization"})
+	}
+	if directory.HasObjectClass(schema, "domain", "STRUCTURAL") {
+		data.StructureActions = append(data.StructureActions, structureAction{Label: "Add domain", URL: "/directory/new?class=domain"})
+	} else if directory.HasObjectClass(schema, "organization", "STRUCTURAL") && directory.HasObjectClass(schema, "dcObject", "AUXILIARY") {
+		data.StructureActions = append(data.StructureActions, structureAction{Label: "Add domain", URL: "/directory/new?class=organization&aux=dcObject"})
+	}
+	s.render(w, r, "structure.html", data)
+}
+
+func hasClass(classes []string, want string) bool {
+	for _, class := range classes {
+		if strings.EqualFold(class, want) {
+			return true
+		}
+	}
+	return false
 }
 func (s *Server) directoryEntries(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.store.Entries(r.URL.Query().Get("q"))

@@ -28,6 +28,12 @@ Examples:
 
 For an unknown field such as `buildingAccessCode`, Dappy shows “Building access code.” It also shows `buildingAccessCode` below the label.
 
+Dappy also has a small table for known technical abbreviations. It keeps terms such as LDAP, DSE, RFC, CRL, IP, NIS, and PKI in uppercase. This table changes display text only. The original LDAP name remains unchanged.
+
+## Directory structure
+
+Use **Structure** to manage organizational units, organizations, and domains. Dappy shows entries with `organizationalUnit`, `organization`, `domain`, or `dcObject`. Add and edit pages still come from the live schema. This allows a server to add its own fields and rules.
+
 ## General directory pages
 
 Use **Directory** to browse all entries below the configured base. Use **Add entry** to select any active structural entry type. You can also select auxiliary types. The next page shows the combined fields.

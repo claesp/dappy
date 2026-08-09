@@ -21,7 +21,7 @@ func testServer(t *testing.T) *Server {
 
 func TestPagesRender(t *testing.T) {
 	s := testServer(t)
-	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/new", "/healthz"} {
+	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/new", "/structure", "/healthz"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()

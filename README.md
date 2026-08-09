@@ -10,6 +10,7 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - Search and status filters for people and computers
 - View, create, edit, and delete people
 - View, create, edit, and delete computers
+- Focused management for organizational units, organizations, and domains
 - Responsive and accessible server-rendered interface
 - Input validation and basic HTTP security headers
 - OpenLDAP administrator sign-in
@@ -17,6 +18,7 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - Live schema discovery and a generic entry editor
 - Naming, content, and placement rules when the LDAP server publishes them
 - Friendly labels for well-known LDAP fields
+- Consistent display of known directory acronyms such as LDAP, DSE, RFC, IP, NIS, and PKI
 - HTTPS for the web interface and verified LDAPS for OpenLDAP
 - Unit and HTTP tests
 - Application and OpenLDAP container definitions

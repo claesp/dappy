@@ -18,13 +18,39 @@ func TestSchemaFieldsIncludeInheritedAttributes(t *testing.T) {
 }
 
 func TestFriendlyName(t *testing.T) {
-	tests := []struct{ name, input, want string }{{"known", "givenName", "First name"}, {"unknown camel case", "buildingAccessCode", "Building access code"}, {"unknown lowercase", "xlocal", "Xlocal"}}
+	tests := []struct{ name, input, want string }{
+		{"known attribute", "givenName", "First name"},
+		{"unknown camel case", "buildingAccessCode", "Building access code"},
+		{"unknown lowercase", "xlocal", "Xlocal"},
+		{"LDAP", "ldapSyntaxes", "LDAP syntaxes"},
+		{"DSE", "ldapDSE", "LDAP DSE"},
+		{"RFC", "rfcReference", "RFC reference"},
+		{"CRL", "crlDistributionPoint", "CRL distribution point"},
+		{"IP", "ipAddress", "IP address"},
+		{"NIS", "nISDomain", "NIS domain"},
+		{"PKI", "pKIStatus", "PKI status"},
+		{"DIT", "dITStructureRules", "DIT structure rules"},
+		{"known schema name", "dcObject", "Domain component object"},
+	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			if got := FriendlyName(test.input); got != test.want {
 				t.Fatalf("FriendlyName(%q) = %q, want %q", test.input, got, test.want)
 			}
 		})
+	}
+}
+
+func TestHasObjectClass(t *testing.T) {
+	schema := SchemaInfo{ObjectClasses: []ObjectClass{{Name: "organization", Kind: "STRUCTURAL"}, {Name: "dcObject", Kind: "AUXILIARY"}, {Name: "oldUnit", Kind: "STRUCTURAL", Obsolete: true}}}
+	if !HasObjectClass(schema, "Organization", "structural") {
+		t.Fatal("active organization class was not found")
+	}
+	if HasObjectClass(schema, "dcObject", "STRUCTURAL") {
+		t.Fatal("class with the wrong kind was found")
+	}
+	if HasObjectClass(schema, "oldUnit", "STRUCTURAL") {
+		t.Fatal("obsolete class was found")
 	}
 }
 

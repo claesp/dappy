@@ -376,7 +376,7 @@ func (s *LDAPStore) Entries(query string) ([]DirectoryEntry, error) {
 	filter := "(objectClass=*)"
 	if strings.TrimSpace(query) != "" {
 		escaped := ldap.EscapeFilter(strings.TrimSpace(query))
-		filter = fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(description=*%s*))", escaped, escaped, escaped, escaped)
+		filter = fmt.Sprintf("(|(cn=*%s*)(uid=*%s*)(ou=*%s*)(o=*%s*)(dc=*%s*)(description=*%s*))", escaped, escaped, escaped, escaped, escaped, escaped)
 	}
 	result, err := conn.Search(ldap.NewSearchRequest(s.config.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, filter, []string{"*", "+"}, nil))
 	if err != nil {

@@ -26,6 +26,7 @@ type Server struct {
 	templates              *template.Template
 	mux                    *http.ServeMux
 	authenticationDisabled bool
+	secureCookies          bool
 }
 type pageData struct {
 	Title, Section, Query, Status, Flash string
@@ -44,6 +45,7 @@ type pageData struct {
 	Classes                              []directory.ObjectClass
 	AuxClasses                           []directory.ObjectClass
 	SelectedClasses                      []string
+	NamingAttributes                     []string
 	PageError                            string
 }
 type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
@@ -51,7 +53,7 @@ type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
 type Option func(*Server)
 
 func WithSecureCookies(secure bool) Option {
-	return func(s *Server) { s.sessions = auth.NewSessions(8*time.Hour, secure) }
+	return func(s *Server) { s.sessions = auth.NewSessions(8*time.Hour, secure); s.secureCookies = secure }
 }
 func WithAuthenticationDisabled() Option { return func(s *Server) { s.authenticationDisabled = true } }
 
@@ -61,7 +63,7 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 			return "Never"
 		}
 		return t.Format("2 Jan 2006")
-	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }}
+	}, "selected": func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) }, "friendly": directory.FriendlyName}
 	t, err := template.New("layout.html").Funcs(funcs).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -77,7 +79,9 @@ func New(store directory.Store, options ...Option) (*Server, error) {
 	s.routes()
 	return s, nil
 }
-func (s *Server) Handler() http.Handler { return securityHeaders(s.authentication(s.mux)) }
+func (s *Server) Handler() http.Handler {
+	return securityHeaders(s.authentication(s.mux), s.secureCookies)
+}
 func (s *Server) routes() {
 	static, _ := fs.Sub(assets, "static")
 	s.mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(static))))
@@ -357,15 +361,21 @@ func (s *Server) directoryNew(w http.ResponseWriter, r *http.Request) {
 	class := r.URL.Query().Get("class")
 	data := pageData{Title: "Add directory entry", Section: "directory", Classes: creatableClasses(s.store.Schema()), AuxClasses: auxiliaryClasses(s.store.Schema())}
 	if class != "" {
-		data.SelectedClasses = append([]string{class}, r.URL.Query()["aux"]...)
+		data.SelectedClasses = []string{class}
+		for _, auxiliary := range r.URL.Query()["aux"] {
+			if s.store.Schema().AllowsAuxiliary(auxiliary, data.SelectedClasses) {
+				data.SelectedClasses = append(data.SelectedClasses, auxiliary)
+			}
+		}
 		data.Entry = directory.DirectoryEntry{ObjectClasses: data.SelectedClasses, Fields: s.store.Schema().FieldsFor(data.SelectedClasses, nil)}
+		data.NamingAttributes = s.store.Schema().NamingAttributes(data.SelectedClasses)
 	}
 	s.render(w, r, "entry-form.html", data)
 }
 func (s *Server) directoryCreate(w http.ResponseWriter, r *http.Request) {
 	classes := r.Form["object_class"]
 	values := entryFormValues(r)
-	data := pageData{Title: "Add directory entry", Section: "directory", SelectedClasses: classes, Classes: creatableClasses(s.store.Schema()), Entry: directory.DirectoryEntry{ObjectClasses: classes, Fields: s.store.Schema().FieldsFor(classes, values)}}
+	data := pageData{Title: "Add directory entry", Section: "directory", SelectedClasses: classes, Classes: creatableClasses(s.store.Schema()), Entry: directory.DirectoryEntry{ObjectClasses: classes, Fields: s.store.Schema().FieldsFor(classes, values)}, NamingAttributes: s.store.Schema().NamingAttributes(classes)}
 	if err := validateEntryFields(data.Entry.Fields); err != "" {
 		data.PageError = err
 		s.render(w, r, "entry-form.html", data)
@@ -501,11 +511,14 @@ func relativeTime(t time.Time) string {
 	}
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 }
-func securityHeaders(next http.Handler) http.Handler {
+func securityHeaders(next http.Handler, strictTransport bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
+		if strictTransport {
+			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		next.ServeHTTP(w, r)
 	})
 }

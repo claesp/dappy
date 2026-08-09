@@ -4,14 +4,22 @@ services:
       context: .
       dockerfile: Containerfile
     ports:
-      - "8080:8080"
+      - "8443:8443"
     environment:
-      DAPPY_ADDR: ":8080"
-      DAPPY_LDAP_URL: "ldap://ldap:389"
+      DAPPY_ADDR: ":8443"
+      DAPPY_LDAP_URL: "ldaps://ldap:636"
       DAPPY_LDAP_BASE_DN: "dc=example,dc=test"
       DAPPY_LDAP_BIND_DN: "cn=admin,dc=example,dc=test"
       DAPPY_LDAP_BIND_PASSWORD: "development-only"
       DAPPY_LDAP_ADMIN_DN: "cn=admin,dc=example,dc=test"
+      DAPPY_LDAP_CA_FILE: "/run/secrets-src/ca.crt"
+      DAPPY_TLS_SOURCE_DIR: "/run/secrets-src"
+      DAPPY_TLS_CERT_FILE: "/run/dappy/tls.crt"
+      DAPPY_TLS_KEY_FILE: "/run/dappy/tls.key"
+      DAPPY_SECURE_COOKIES: "true"
+      DAPPY_REQUIRE_TLS: "true"
+    volumes:
+      - ./deploy/tls/dappy:/run/secrets-src:ro
     depends_on:
       ldap:
         condition: service_healthy
@@ -23,14 +31,20 @@ services:
       LDAP_ORGANISATION: "Dappy Test"
       LDAP_DOMAIN: "example.test"
       LDAP_ADMIN_PASSWORD: "development-only"
-      LDAP_TLS: "false"
+      LDAP_TLS: "true"
+      LDAP_TLS_ENFORCE: "true"
+      LDAP_TLS_VERIFY_CLIENT: "never"
+      LDAP_TLS_CRT_FILENAME: "tls.crt"
+      LDAP_TLS_KEY_FILENAME: "tls.key"
+      LDAP_TLS_CA_CRT_FILENAME: "ca.crt"
     ports:
-      - "1389:389"
+      - "1636:636"
     volumes:
       - ./deploy/ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-dappy.ldif:ro
+      - ./deploy/tls/ldap:/container/service/slapd/assets/certs:ro
     command: ["--copy-service"]
     healthcheck:
-      test: ["CMD", "ldapsearch", "-x", "-H", "ldap://localhost", "-b", "dc=example,dc=test", "-D", "cn=admin,dc=example,dc=test", "-w", "development-only"]
+      test: ["CMD-SHELL", "LDAPTLS_CACERT=/container/service/slapd/assets/certs/ca.crt ldapsearch -x -H ldaps://ldap:636 -b dc=example,dc=test -D cn=admin,dc=example,dc=test -w development-only >/dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10

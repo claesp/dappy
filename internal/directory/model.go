@@ -63,6 +63,9 @@ type SchemaInfo struct {
 	Live                                    bool
 	ObjectClasses                           []ObjectClass
 	AttributeTypes                          []AttributeType
+	NameForms                               []NameForm
+	ContentRules                            []ContentRule
+	StructureRules                          []StructureRule
 }
 
 type ObjectClass struct {
@@ -75,6 +78,24 @@ type AttributeType struct {
 	OID, Name, Description, Superior, Syntax string
 	Aliases                                  []string
 	SingleValue, ReadOnly, Obsolete          bool
+}
+
+type NameForm struct {
+	OID, Name, Description, ObjectClass string
+	Aliases, Required, Allowed          []string
+	Obsolete                            bool
+}
+
+type ContentRule struct {
+	OID, Name, Description                     string
+	Aliases, Auxiliary, Required, Allowed, Not []string
+	Obsolete                                   bool
+}
+
+type StructureRule struct {
+	ID, Name, Description, NameForm string
+	Aliases, SuperiorRules          []string
+	Obsolete                        bool
 }
 
 type EntryField struct {

@@ -6,13 +6,15 @@ Last update: 2026-08-09
 
 Dappy connects to the included OpenLDAP service. An administrator must sign in with an OpenLDAP administrator account. Dappy reads entries and schema information from the live server. People and computer changes now update OpenLDAP.
 
-The release is suitable for local development and interface review. The development credentials and plain LDAP connection are not suitable for production.
+The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.
 
 ## Main decisions
 
 ### Schema-driven directory
 
-Dappy does not use one fixed LDAP schema as its main data model. It reads `objectClasses` and `attributeTypes` from the subschema entry reported by the server. It resolves inherited required and optional fields. The generic directory editor uses those results.
+Dappy does not use one fixed LDAP schema as its main data model. It reads `objectClasses`, `attributeTypes`, `nameForms`, `dITContentRules`, and `dITStructureRules` from the subschema entry reported by the server. It resolves inherited required and optional fields. The generic directory editor uses those results.
+
+The three DIT rule sets are optional. The included OpenLDAP server does not publish them. Dappy uses them when another server supplies them. Synthetic tests cover their parsing and form restrictions. OpenLDAP remains the final validator.
 
 Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
@@ -30,7 +32,13 @@ Dappy uses `github.com/go-ldap/ldap/v3` version 3.4.14. The package uses the MIT
 
 Login performs an LDAP Bind with the configured administrator DN. Only that administrator DN can start a Dappy session in this release. Dappy does not store the login password in the session.
 
-Session and form tokens use `crypto/rand`. Sessions are kept in process memory for eight hours. Cookies are HTTP-only and use strict same-site rules. Production HTTPS must enable secure cookies.
+Session and form tokens use `crypto/rand`. Sessions are kept in process memory for eight hours. Cookies are HTTP-only and use strict same-site rules. The container service enables secure cookies and sends a strict transport security header.
+
+### TLS
+
+The development container path uses HTTPS on port 8443 and LDAPS on port 1636. Dappy verifies the LDAP server name and certificate chain. The Go clients and servers require TLS 1.2 or later.
+
+`scripts/generate-dev-certs.sh` uses OpenSSL. It creates a 10-year root CA, a 10-year intermediate CA, and separate server certificates. Private keys and certificates under `deploy/tls` are ignored by Git. The script refuses to replace an existing local CA unless the user passes `--force`.
 
 ### Service bind
 
@@ -44,27 +52,26 @@ Dappy uses a configured bind account for directory reads and writes after login.
 - Generic directory search, detail, create, edit, and delete pages
 - Structural and auxiliary entry type selection
 - Inherited schema field resolution
+- Optional naming, content, and placement rule handling
 - Protection for server-controlled and unsupported binary fields
 - Focused people and computer workflows backed by OpenLDAP
 - Container health and live integration tests
+- Local development PKI, HTTPS, and verified LDAPS
 - Unit, HTTP, race, vet, and module-integrity checks
 
 ## Known limits
 
 - Sessions are lost when the application restarts.
 - The application does not write an audit log.
-- The development connection uses plain LDAP.
 - The generic editor does not rename an existing distinguished name.
 - Binary field values are read-only until a safe editor exists for their syntax.
-- DIT content rules and name forms are not yet used to restrict forms. OpenLDAP remains the final schema validator.
 - Focused People and Computers pages cover common schemas. Other schemas use the general Directory pages.
 - The development OpenLDAP image is old and must be replaced or reviewed before production use.
 
 ## Next work
 
-1. Read DIT content rules and name forms when a server supplies them.
-2. Add entry rename and move operations.
-3. Add role rules for delegated administrators.
-4. Add persistent sessions and audit records.
-5. Add LDAPS and StartTLS integration tests.
-6. Add safe editors for selected binary and time syntaxes.
+1. Add entry rename and move operations.
+2. Add role rules for delegated administrators.
+3. Add persistent sessions and audit records.
+4. Add a production certificate and secret deployment design.
+5. Add safe editors for selected binary and time syntaxes.

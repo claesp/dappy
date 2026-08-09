@@ -6,11 +6,14 @@ The OpenLDAP container is the live directory for local development. Dappy discov
 
 ## Start the service
 
+Create the local certificates before the first start. See the [TLS guide](tls.md).
+
 ```sh
+make certs
 podman compose up ldap
 ```
 
-The LDAP service is available at `ldap://localhost:1389`.
+The LDAP service is available at `ldaps://localhost:1636`. The plain LDAP port is not published.
 
 Development settings:
 
@@ -25,7 +28,11 @@ Dappy uses these environment settings in `compose.yaml`:
 - `DAPPY_LDAP_BIND_DN`: account used for directory operations
 - `DAPPY_LDAP_BIND_PASSWORD`: operation account password
 - `DAPPY_LDAP_ADMIN_DN`: account allowed to sign in as administrator
-- `DAPPY_SECURE_COOKIES`: set to `true` behind production HTTPS
+- `DAPPY_LDAP_CA_FILE`: CA certificate used to verify OpenLDAP
+- `DAPPY_TLS_CERT_FILE`: Dappy HTTPS certificate chain
+- `DAPPY_TLS_KEY_FILE`: Dappy HTTPS private key
+- `DAPPY_SECURE_COOKIES`: limits session cookies to HTTPS
+- `DAPPY_REQUIRE_TLS`: stops startup when HTTPS or LDAPS is not configured
 
 Warning: These values are public development values. Do not use them in another environment.
 
@@ -39,7 +46,7 @@ Run this command inside the container:
 
 ```sh
 podman compose exec ldap ldapsearch -x \
-  -H ldap://localhost \
+  -H ldaps://ldap:636 \
   -D cn=admin,dc=example,dc=test \
   -w development-only \
   -b dc=example,dc=test

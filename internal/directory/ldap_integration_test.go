@@ -12,7 +12,7 @@ func TestLDAPStoreIntegration(t *testing.T) {
 	if url == "" {
 		t.Skip("DAPPY_TEST_LDAP_URL is not set")
 	}
-	store, err := NewLDAPStore(LDAPConfig{URL: url, BaseDN: "dc=example,dc=test", BindDN: "cn=admin,dc=example,dc=test", BindPassword: "development-only"})
+	store, err := NewLDAPStore(LDAPConfig{URL: url, BaseDN: "dc=example,dc=test", BindDN: "cn=admin,dc=example,dc=test", BindPassword: "development-only", CAFile: os.Getenv("DAPPY_TEST_LDAP_CA_FILE")})
 	if err != nil {
 		t.Fatal(err)
 	}

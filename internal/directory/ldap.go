@@ -2,11 +2,13 @@ package directory
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -15,8 +17,8 @@ import (
 )
 
 type LDAPConfig struct {
-	URL, BaseDN, PeopleDN, ComputersDN, BindDN, BindPassword, AdminDN string
-	InsecureSkipVerify                                                bool
+	URL, BaseDN, PeopleDN, ComputersDN, BindDN, BindPassword, AdminDN, CAFile string
+	InsecureSkipVerify                                                        bool
 }
 
 type LDAPStore struct {
@@ -59,7 +61,20 @@ func (s *LDAPStore) connect(bindDN, password string) (*ldap.Conn, error) {
 	}
 	options := []ldap.DialOpt{ldap.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second})}
 	if parsed.Scheme == "ldaps" {
-		options = append(options, ldap.DialWithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname(), InsecureSkipVerify: s.config.InsecureSkipVerify}))
+		roots, err := x509.SystemCertPool()
+		if err != nil || roots == nil {
+			roots = x509.NewCertPool()
+		}
+		if s.config.CAFile != "" {
+			certificate, err := os.ReadFile(s.config.CAFile)
+			if err != nil {
+				return nil, fmt.Errorf("read LDAP CA certificate: %w", err)
+			}
+			if !roots.AppendCertsFromPEM(certificate) {
+				return nil, errors.New("LDAP CA file has no valid certificates")
+			}
+		}
+		options = append(options, ldap.DialWithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12, ServerName: parsed.Hostname(), RootCAs: roots, InsecureSkipVerify: s.config.InsecureSkipVerify}))
 	} // #nosec G402 -- explicit development option.
 	conn, err := ldap.DialURL(s.config.URL, options...)
 	if err != nil {
@@ -78,17 +93,20 @@ func discoverSchema(conn *ldap.Conn, config LDAPConfig) (SchemaInfo, error) {
 		return SchemaInfo{}, fmt.Errorf("read server information: %w", err)
 	}
 	schemaDN := root.Entries[0].GetAttributeValue("subschemaSubentry")
-	result, err := conn.Search(ldap.NewSearchRequest(schemaDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 10, false, "(objectClass=*)", []string{"objectClasses", "attributeTypes"}, nil))
+	result, err := conn.Search(ldap.NewSearchRequest(schemaDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 10, false, "(objectClass=*)", []string{"objectClasses", "attributeTypes", "nameForms", "dITContentRules", "dITStructureRules"}, nil))
 	if err != nil || len(result.Entries) != 1 {
 		return SchemaInfo{}, fmt.Errorf("read schema: %w", err)
 	}
 	definitions := strings.Join(result.Entries[0].GetAttributeValues("objectClasses"), "\n")
-	for _, name := range []string{"inetOrgPerson", "device"} {
-		if !strings.Contains(definitions, "NAME '"+name+"'") {
-			return SchemaInfo{}, fmt.Errorf("required object class %s is not available", name)
-		}
+	info := SchemaInfo{BaseDN: config.BaseDN, PeopleDN: config.PeopleDN, ComputersDN: config.ComputersDN, SchemaDN: schemaDN, Live: true}
+	if strings.Contains(definitions, "NAME 'inetOrgPerson'") {
+		info.PersonClass = "inetOrgPerson"
+		info.PersonAttributes = []string{"Username", "First name", "Last name", "Display name", "Email address", "Department", "Job title", "Phone number"}
 	}
-	info := SchemaInfo{BaseDN: config.BaseDN, PeopleDN: config.PeopleDN, ComputersDN: config.ComputersDN, SchemaDN: schemaDN, PersonClass: "inetOrgPerson", ComputerClass: "device", Live: true, PersonAttributes: []string{"Username", "First name", "Last name", "Display name", "Email address", "Department", "Job title", "Phone number"}, ComputerAttributes: []string{"Computer name", "Serial number", "Owner", "Location", "Description"}}
+	if strings.Contains(definitions, "NAME 'device'") {
+		info.ComputerClass = "device"
+		info.ComputerAttributes = []string{"Computer name", "Serial number", "Owner", "Location", "Description"}
+	}
 	if strings.Contains(definitions, "NAME 'posixAccount'") {
 		info.LinuxAccountClass = "posixAccount"
 		info.PersonAttributes = append(info.PersonAttributes, "Linux user ID", "Primary group ID", "Home folder", "Login shell")
@@ -102,6 +120,15 @@ func discoverSchema(conn *ldap.Conn, config LDAPConfig) (SchemaInfo, error) {
 	}
 	for _, definition := range result.Entries[0].GetAttributeValues("attributeTypes") {
 		info.AttributeTypes = append(info.AttributeTypes, parseAttributeType(definition))
+	}
+	for _, definition := range result.Entries[0].GetAttributeValues("nameForms") {
+		info.NameForms = append(info.NameForms, parseNameForm(definition))
+	}
+	for _, definition := range result.Entries[0].GetAttributeValues("dITContentRules") {
+		info.ContentRules = append(info.ContentRules, parseContentRule(definition))
+	}
+	for _, definition := range result.Entries[0].GetAttributeValues("dITStructureRules") {
+		info.StructureRules = append(info.StructureRules, parseStructureRule(definition))
 	}
 	slices.SortFunc(info.ObjectClasses, func(a, b ObjectClass) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(info.AttributeTypes, func(a, b AttributeType) int { return strings.Compare(a.Name, b.Name) })
@@ -397,11 +424,36 @@ func (s *LDAPStore) CreateEntry(parentDN string, classes []string, namingAttribu
 	if !dnWithin(parentDN, s.config.BaseDN) {
 		return DirectoryEntry{}, errors.New("parent is outside the directory base")
 	}
-	namingValues := valuesFor(values, namingAttribute)
-	if len(namingValues) == 0 || namingValues[0] == "" {
-		return DirectoryEntry{}, errors.New("entry name value is required")
+	allowedNaming := s.schema.NamingAttributes(classes)
+	if len(allowedNaming) > 0 && !containsFold(allowedNaming, namingAttribute) {
+		return DirectoryEntry{}, errors.New("the selected field cannot name this entry")
 	}
-	dn := ldap.EscapeDN(namingAttribute) + "=" + ldap.EscapeDN(namingValues[0]) + "," + parentDN
+	for _, className := range classes {
+		for _, class := range s.schema.ObjectClasses {
+			if class.Kind == "AUXILIARY" && s.schema.classReferenceMatches(class.Name, className) && !s.schema.AllowsAuxiliary(className, classes) {
+				return DirectoryEntry{}, errors.New("the selected auxiliary class is not allowed by the content rule")
+			}
+		}
+	}
+	if err := s.validatePlacement(parentDN, classes); err != nil {
+		return DirectoryEntry{}, err
+	}
+	namingFields := []string{namingAttribute}
+	if form, ok := s.schema.ApplicableNameForm(classes); ok {
+		namingFields = append([]string(nil), form.Required...)
+		if containsFold(form.Allowed, namingAttribute) && !containsFold(namingFields, namingAttribute) {
+			namingFields = append(namingFields, namingAttribute)
+		}
+	}
+	var rdnParts []string
+	for _, name := range namingFields {
+		namingValues := valuesFor(values, name)
+		if len(namingValues) == 0 || strings.TrimSpace(namingValues[0]) == "" {
+			return DirectoryEntry{}, fmt.Errorf("%s is required to name this entry", FriendlyName(name))
+		}
+		rdnParts = append(rdnParts, ldap.EscapeDN(name)+"="+ldap.EscapeDN(namingValues[0]))
+	}
+	dn := strings.Join(rdnParts, "+") + "," + parentDN
 	request := ldap.NewAddRequest(dn, nil)
 	request.Attribute("objectClass", classes)
 	for name, attributeValues := range values {
@@ -419,6 +471,41 @@ func (s *LDAPStore) CreateEntry(parentDN string, classes []string, namingAttribu
 		return DirectoryEntry{}, err
 	}
 	return s.Entry(encodeID(dn))
+}
+
+func (s *LDAPStore) validatePlacement(parentDN string, classes []string) error {
+	rules := s.schema.StructureRulesFor(classes)
+	if len(rules) == 0 {
+		return nil
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	result, err := conn.Search(ldap.NewSearchRequest(parentDN, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 5, false, "(objectClass=*)", []string{"governingStructureRule"}, nil))
+	if err != nil || len(result.Entries) != 1 {
+		return nil
+	}
+	parentRule := result.Entries[0].GetAttributeValue("governingStructureRule")
+	if parentRule == "" {
+		return nil
+	}
+	for _, rule := range rules {
+		if containsFold(rule.SuperiorRules, parentRule) {
+			return nil
+		}
+	}
+	return errors.New("the directory structure rules do not allow this parent location")
+}
+
+func containsFold(values []string, want string) bool {
+	for _, value := range values {
+		if strings.EqualFold(value, want) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *LDAPStore) UpdateEntry(id string, values map[string][]string) (DirectoryEntry, error) {

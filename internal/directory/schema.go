@@ -105,6 +105,90 @@ func parseAttributeType(definition string) AttributeType {
 	return item
 }
 
+func parseNameForm(definition string) NameForm {
+	tokens := schemaTokens(definition)
+	item := NameForm{OID: firstToken(tokens)}
+	for index := 1; index < len(tokens); index++ {
+		switch strings.ToUpper(tokens[index]) {
+		case "NAME":
+			names := nextList(tokens, &index)
+			if len(names) > 0 {
+				item.Name, item.Aliases = names[0], names[1:]
+			}
+		case "DESC":
+			item.Description = nextValue(tokens, &index)
+		case "OC":
+			item.ObjectClass = nextValue(tokens, &index)
+		case "MUST":
+			item.Required = nextList(tokens, &index)
+		case "MAY":
+			item.Allowed = nextList(tokens, &index)
+		case "OBSOLETE":
+			item.Obsolete = true
+		}
+	}
+	if item.Name == "" {
+		item.Name = item.OID
+	}
+	return item
+}
+
+func parseContentRule(definition string) ContentRule {
+	tokens := schemaTokens(definition)
+	item := ContentRule{OID: firstToken(tokens)}
+	for index := 1; index < len(tokens); index++ {
+		switch strings.ToUpper(tokens[index]) {
+		case "NAME":
+			names := nextList(tokens, &index)
+			if len(names) > 0 {
+				item.Name, item.Aliases = names[0], names[1:]
+			}
+		case "DESC":
+			item.Description = nextValue(tokens, &index)
+		case "AUX":
+			item.Auxiliary = nextList(tokens, &index)
+		case "MUST":
+			item.Required = nextList(tokens, &index)
+		case "MAY":
+			item.Allowed = nextList(tokens, &index)
+		case "NOT":
+			item.Not = nextList(tokens, &index)
+		case "OBSOLETE":
+			item.Obsolete = true
+		}
+	}
+	if item.Name == "" {
+		item.Name = item.OID
+	}
+	return item
+}
+
+func parseStructureRule(definition string) StructureRule {
+	tokens := schemaTokens(definition)
+	item := StructureRule{ID: firstToken(tokens)}
+	for index := 1; index < len(tokens); index++ {
+		switch strings.ToUpper(tokens[index]) {
+		case "NAME":
+			names := nextList(tokens, &index)
+			if len(names) > 0 {
+				item.Name, item.Aliases = names[0], names[1:]
+			}
+		case "DESC":
+			item.Description = nextValue(tokens, &index)
+		case "FORM":
+			item.NameForm = nextValue(tokens, &index)
+		case "SUP":
+			item.SuperiorRules = nextList(tokens, &index)
+		case "OBSOLETE":
+			item.Obsolete = true
+		}
+	}
+	if item.Name == "" {
+		item.Name = item.ID
+	}
+	return item
+}
+
 func schemaTokens(value string) []string {
 	var tokens []string
 	var current strings.Builder
@@ -154,13 +238,21 @@ func nextList(tokens []string, index *int) []string {
 	for *index+1 < len(tokens) {
 		next := tokens[*index+1]
 		upper := strings.ToUpper(next)
-		if upper == "MAY" || upper == "MUST" || upper == "SUP" || upper == "DESC" || upper == "NAME" || upper == "STRUCTURAL" || upper == "AUXILIARY" || upper == "ABSTRACT" || upper == "OBSOLETE" {
+		if schemaKeyword(upper) {
 			break
 		}
 		*index++
 		output = append(output, next)
 	}
 	return output
+}
+
+func schemaKeyword(value string) bool {
+	switch value {
+	case "NAME", "DESC", "OBSOLETE", "SUP", "ABSTRACT", "STRUCTURAL", "AUXILIARY", "MUST", "MAY", "NOT", "OC", "AUX", "FORM", "EQUALITY", "ORDERING", "SUBSTR", "SYNTAX", "SINGLE-VALUE", "COLLECTIVE", "NO-USER-MODIFICATION", "USAGE":
+		return true
+	}
+	return false
 }
 
 func (schema SchemaInfo) FieldsFor(classes []string, values map[string][]string) []EntryField {
@@ -209,8 +301,28 @@ func (schema SchemaInfo) FieldsFor(classes []string, values map[string][]string)
 	for _, name := range classes {
 		addClass(name)
 	}
+	if form, ok := schema.ApplicableNameForm(classes); ok {
+		for _, name := range form.Required {
+			required[strings.ToLower(name)] = true
+		}
+	}
 	for name := range values {
 		allowed[strings.ToLower(name)] = true
+	}
+	for _, rule := range schema.ContentRules {
+		if rule.Obsolete || !schema.classMatches(rule.OID, classes) {
+			continue
+		}
+		for _, name := range rule.Required {
+			required[strings.ToLower(name)] = true
+		}
+		for _, name := range rule.Allowed {
+			allowed[strings.ToLower(name)] = true
+		}
+		for _, name := range rule.Not {
+			delete(required, strings.ToLower(name))
+			delete(allowed, strings.ToLower(name))
+		}
 	}
 	keys := make([]string, 0, len(required)+len(allowed))
 	for key := range required {
@@ -267,4 +379,94 @@ func valuesFor(values map[string][]string, name string) []string {
 		}
 	}
 	return nil
+}
+
+func (schema SchemaInfo) NamingAttributes(classes []string) []string {
+	if form, ok := schema.ApplicableNameForm(classes); ok {
+		return append(append([]string{}, form.Required...), form.Allowed...)
+	}
+	var names []string
+	for _, field := range schema.FieldsFor(classes, nil) {
+		if field.Required && !field.ReadOnly {
+			names = append(names, field.Name)
+		}
+	}
+	return names
+}
+
+func (schema SchemaInfo) ApplicableNameForm(classes []string) (NameForm, bool) {
+	for _, form := range schema.NameForms {
+		if !form.Obsolete && schema.classMatches(form.ObjectClass, classes) {
+			return form, true
+		}
+	}
+	return NameForm{}, false
+}
+
+func (schema SchemaInfo) StructureRulesFor(classes []string) []StructureRule {
+	form, ok := schema.ApplicableNameForm(classes)
+	if !ok {
+		return nil
+	}
+	var rules []StructureRule
+	for _, rule := range schema.StructureRules {
+		if rule.Obsolete {
+			continue
+		}
+		if rule.NameForm == form.OID || strings.EqualFold(rule.NameForm, form.Name) {
+			rules = append(rules, rule)
+			continue
+		}
+		for _, alias := range form.Aliases {
+			if strings.EqualFold(rule.NameForm, alias) {
+				rules = append(rules, rule)
+			}
+		}
+	}
+	return rules
+}
+
+func (schema SchemaInfo) AllowsAuxiliary(className string, selectedClasses []string) bool {
+	for _, rule := range schema.ContentRules {
+		if rule.Obsolete || !schema.classMatches(rule.OID, selectedClasses) {
+			continue
+		}
+		for _, allowed := range rule.Auxiliary {
+			if strings.EqualFold(allowed, className) || schema.classReferenceMatches(allowed, className) {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func (schema SchemaInfo) classMatches(reference string, classes []string) bool {
+	for _, className := range classes {
+		if schema.classReferenceMatches(reference, className) {
+			return true
+		}
+	}
+	return false
+}
+
+func (schema SchemaInfo) classReferenceMatches(reference, className string) bool {
+	for _, class := range schema.ObjectClasses {
+		matchedClass := strings.EqualFold(class.Name, className) || class.OID == className
+		for _, alias := range class.Aliases {
+			matchedClass = matchedClass || strings.EqualFold(alias, className)
+		}
+		if !matchedClass {
+			continue
+		}
+		if strings.EqualFold(reference, class.Name) || reference == class.OID {
+			return true
+		}
+		for _, alias := range class.Aliases {
+			if strings.EqualFold(reference, alias) {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -15,13 +15,15 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - OpenLDAP administrator sign-in
 - Secure server-side sessions and form protection
 - Live schema discovery and a generic entry editor
+- Naming, content, and placement rules when the LDAP server publishes them
 - Friendly labels for well-known LDAP fields
+- HTTPS for the web interface and verified LDAPS for OpenLDAP
 - Unit and HTTP tests
 - Application and OpenLDAP container definitions
 
 ## Run locally
 
-You need Go 1.26 or later.
+You need Go 1.26 or later. This command starts the in-memory demonstration service over HTTP:
 
 ```sh
 make run
@@ -37,13 +39,19 @@ make check
 
 ## Run in containers
 
-You need Podman and a Compose provider.
+You need Podman, a Compose provider, and OpenSSL. Create the local certificates first:
+
+```sh
+make certs
+```
+
+Install the local root CA as described in the [TLS guide](docs/tls.md). Then start the services:
 
 ```sh
 make container-up
 ```
 
-This starts Dappy on port `8080`. It also starts OpenLDAP on port `1389`. Sign in with administrator name `admin` and password `development-only`.
+This starts Dappy at `https://localhost:8443`. It starts OpenLDAP with LDAPS on port `1636`. Sign in with administrator name `admin` and password `development-only`.
 
 Stop the services:
 
@@ -57,8 +65,9 @@ make container-down
 - [Development guide](docs/development.md)
 - [OpenLDAP development service](docs/openldap.md)
 - [Schema-aware interface](docs/schema-discovery.md)
+- [Local TLS certificates](docs/tls.md)
 - [Project decisions and status](STATUS.md)
 
 ## Safety notice
 
-Do not use the development settings in production. They use plain LDAP and a public password. Production use also needs TLS termination, secret storage, a restricted service account, persistent session storage, and an audit log.
+Do not use the development settings in production. They use a public password and a local development CA. Production use also needs protected secret storage, a restricted service account, persistent session storage, and an audit log.

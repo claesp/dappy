@@ -5,6 +5,7 @@
 - Go 1.26 or later
 - Podman for container work
 - A Compose provider for `podman compose`
+- OpenSSL for local certificate work
 
 ## Common commands
 
@@ -35,9 +36,12 @@ make check
 Start the containers before you run the live LDAP test:
 
 ```sh
+make certs
 make container-up
 make integration-test
 ```
+
+See the [TLS guide](tls.md) before you open the container service in a browser.
 
 ## Add a web page
 

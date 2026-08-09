@@ -34,3 +34,42 @@ func TestParseObjectClass(t *testing.T) {
 		t.Fatalf("unexpected object class: %#v", item)
 	}
 }
+
+func TestSchemaRulesConstrainFieldsNamingAndAuxiliaryClasses(t *testing.T) {
+	schema := SchemaInfo{ObjectClasses: []ObjectClass{{OID: "1.2.1", Name: "baseEntry", Kind: "STRUCTURAL", Required: []string{"cn"}, Allowed: []string{"description", "blockedField"}}, {OID: "1.2.2", Name: "allowedFeature", Kind: "AUXILIARY"}, {OID: "1.2.3", Name: "blockedFeature", Kind: "AUXILIARY"}}, AttributeTypes: []AttributeType{{Name: "cn", SingleValue: true}, {Name: "description"}, {Name: "requiredCode"}, {Name: "blockedField"}}, NameForms: []NameForm{{OID: "1.3.1", Name: "baseEntryName", ObjectClass: "1.2.1", Required: []string{"cn"}}}, ContentRules: []ContentRule{{OID: "1.2.1", Name: "baseEntryRule", Auxiliary: []string{"allowedFeature"}, Required: []string{"requiredCode"}, Not: []string{"blockedField"}}}, StructureRules: []StructureRule{{ID: "10", NameForm: "baseEntryName", SuperiorRules: []string{"1"}}}}
+	fields := schema.FieldsFor([]string{"baseEntry"}, nil)
+	found := map[string]EntryField{}
+	for _, field := range fields {
+		found[field.Name] = field
+	}
+	if !found["requiredCode"].Required {
+		t.Fatal("content rule required field is missing")
+	}
+	if _, ok := found["blockedField"]; ok {
+		t.Fatal("precluded field was included")
+	}
+	if got := schema.NamingAttributes([]string{"baseEntry"}); len(got) != 1 || got[0] != "cn" {
+		t.Fatalf("naming attributes = %#v", got)
+	}
+	if !schema.AllowsAuxiliary("allowedFeature", []string{"baseEntry"}) || schema.AllowsAuxiliary("blockedFeature", []string{"baseEntry"}) {
+		t.Fatal("content rule auxiliary constraint was not applied")
+	}
+	if got := schema.StructureRulesFor([]string{"baseEntry"}); len(got) != 1 || got[0].ID != "10" {
+		t.Fatalf("structure rules = %#v", got)
+	}
+}
+
+func TestParseDITRules(t *testing.T) {
+	nameForm := parseNameForm("( 1.3.1 NAME 'exampleName' OC examplePerson MUST cn MAY uid )")
+	if nameForm.ObjectClass != "examplePerson" || len(nameForm.Required) != 1 {
+		t.Fatalf("name form = %#v", nameForm)
+	}
+	content := parseContentRule("( 1.2.1 NAME 'exampleRule' AUX exampleFeature MUST code MAY description NOT blocked )")
+	if len(content.Auxiliary) != 1 || len(content.Not) != 1 {
+		t.Fatalf("content rule = %#v", content)
+	}
+	structure := parseStructureRule("( 10 NAME 'exampleStructure' FORM exampleName SUP ( 1 $ 2 ) )")
+	if structure.NameForm != "exampleName" || len(structure.SuperiorRules) != 2 {
+		t.Fatalf("structure rule = %#v", structure)
+	}
+}

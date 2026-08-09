@@ -63,11 +63,17 @@ func TestCreateUserRedirectsToDetail(t *testing.T) {
 }
 
 func TestSecurityHeaders(t *testing.T) {
-	s := testServer(t)
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithSecureCookies(true))
+	if err != nil {
+		t.Fatal(err)
+	}
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
 	if rec.Header().Get("Content-Security-Policy") == "" {
 		t.Fatal("CSP is missing")
+	}
+	if rec.Header().Get("Strict-Transport-Security") == "" {
+		t.Fatal("HSTS is missing")
 	}
 }
 

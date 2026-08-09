@@ -4,9 +4,10 @@
 
 1. Dappy reads the root server entry.
 2. It gets the `subschemaSubentry` value.
-3. It reads object class and attribute type definitions from that entry.
-4. It follows parent object classes.
-5. It builds a list of required and optional fields for each entry.
+3. It reads object classes and attribute types from that entry.
+4. It reads naming, content, and placement rules when they are present.
+5. It follows parent object classes.
+6. It builds a list of required and optional fields for each entry.
 
 This process follows the LDAP directory model in RFC 4512.
 
@@ -31,7 +32,9 @@ For an unknown field such as `buildingAccessCode`, Dappy shows “Building acces
 
 Use **Directory** to browse all entries below the configured base. Use **Add entry** to select any active structural entry type. You can also select auxiliary types. The next page shows the combined fields.
 
-OpenLDAP can apply rules that are not present in the object class definition. If it rejects a change, Dappy keeps the form values and shows a short error.
+Naming rules can require one or more fields in an entry name. Content rules can add or block fields and auxiliary entry types. Placement rules can limit the parent of an entry. Dappy applies these rules when the server publishes them.
+
+An LDAP server does not have to publish these optional rule sets. If a rule set is absent, Dappy uses the available object class rules. OpenLDAP remains the final validator for server-specific rules. If it rejects a change, Dappy keeps the form values and shows a short error.
 
 ## Standards used
 

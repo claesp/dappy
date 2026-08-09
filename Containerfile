@@ -7,9 +7,10 @@ COPY internal ./internal
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/dappy ./cmd/dappy
 
 FROM docker.io/library/alpine:3.23
-RUN addgroup -S dappy && adduser -S -G dappy dappy
+RUN apk add --no-cache su-exec && addgroup -S dappy && adduser -S -G dappy dappy
 COPY --from=build /out/dappy /usr/local/bin/dappy
-USER dappy
-EXPOSE 8080
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -q -O - http://127.0.0.1:8080/healthz || exit 1
-ENTRYPOINT ["dappy"]
+COPY deploy/app/entrypoint.sh /usr/local/bin/dappy-entrypoint
+RUN chmod 755 /usr/local/bin/dappy-entrypoint
+EXPOSE 8443
+HEALTHCHECK --interval=30s --timeout=3s CMD wget --no-check-certificate -q -O - https://127.0.0.1:8443/healthz || exit 1
+ENTRYPOINT ["dappy-entrypoint"]

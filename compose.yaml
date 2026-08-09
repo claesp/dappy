@@ -25,7 +25,9 @@ services:
         condition: service_healthy
 
   ldap:
-    image: docker.io/osixia/openldap:1.5.0
+    build:
+      context: ./deploy/ldap
+      dockerfile: Containerfile
     hostname: ldap
     environment:
       LDAP_ORGANISATION: "Dappy Test"
@@ -40,7 +42,6 @@ services:
     ports:
       - "1636:636"
     volumes:
-      - ./deploy/ldap/bootstrap.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-dappy.ldif:ro
       - ./deploy/tls/ldap:/container/service/slapd/assets/certs:ro
     command: ["--copy-service"]
     healthcheck:

@@ -38,7 +38,32 @@ Warning: These values are public development values. Do not use them in another 
 
 ## Seed data
 
-The file `deploy/ldap/bootstrap.ldif` creates people and computer organizational units. It adds two fake people and one fake computer object.
+The file `deploy/ldap/bootstrap.ldif` creates a small base dataset. The script `deploy/ldap/generate-scale-ldif.sh` creates the scale dataset during the OpenLDAP image build.
+
+The generated dataset contains:
+
+- 1,008 fake people.
+- 1,008 computers, with one computer assigned to each person.
+- 824 organizational units in two parallel seven-level hierarchies.
+- 2,840 generated LDAP entries in total.
+
+The small base dataset adds two more people, one more computer, and two more organizational units.
+
+A leaf path has this form:
+
+```text
+people or computers
+  / region
+  / division
+  / department
+  / team
+  / shift
+  / crew or machines
+```
+
+The People and Computers roots are the first hierarchy level. A computer tree mirrors the matching person tree. Each computer `owner` value points to its person entry.
+
+The generated data is deterministic. Rebuilding the OpenLDAP image creates the same names, IDs, owners, and directory paths. The generated LDIF stays inside the container image. Git stores only the generator.
 
 ## Inspect the directory
 
@@ -54,4 +79,4 @@ podman compose exec ldap ldapsearch -x \
 
 ## Reset the development data
 
-The current Compose file does not use a persistent LDAP volume. Stop and remove the container. Start it again to reload the LDIF file.
+The current Compose file does not use a persistent LDAP volume. Stop and remove the container. Start it with `make container-up` to rebuild and reload the LDIF files.

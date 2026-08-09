@@ -22,6 +22,7 @@ The current release connects to OpenLDAP. It reads the server schema and builds 
 - HTTPS for the web interface and verified LDAPS for OpenLDAP
 - Unit and HTTP tests
 - Application and OpenLDAP container definitions
+- A repeatable scale dataset with more than 1,000 people and matching computers
 
 ## Run locally
 

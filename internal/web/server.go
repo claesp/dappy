@@ -80,6 +80,7 @@ type pageData struct {
 	ManagedRoots                         []management.ManagedRoot
 	PolicyRevisions                      []management.PolicyRevision
 	PolicyRevision                       management.PolicyRevision
+	PolicySettings                       []policySettingView
 	Catalog                              management.Catalog
 	CatalogJSON, ImportJSON              string
 	PlatformDefinition                   management.PlatformDefinition
@@ -111,6 +112,9 @@ type certificateView struct {
 	ID, Name, Purpose, SerialNumber, State string
 	NotAfter, CreatedAt                    time.Time
 	Revoked                                bool
+}
+type policySettingView struct {
+	Key, Label, Value string
 }
 
 type Option func(*Server)
@@ -562,8 +566,19 @@ func (s *Server) policyDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	catalog, catalogErr := s.operationalStore.Catalog(r.Context())
 	if catalogErr == nil {
+		for _, setting := range revisions[0].Policy.Settings {
+			label := string(setting.Key)
+			if definition, exists := catalog.Definition(setting.Key); exists {
+				label = definition.Label
+			}
+			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: label, Value: setting.DisplayValue()})
+		}
 		data.AppleTranslation = catalog.Translate(effective, management.PlatformApple)
 		data.AndroidTranslation = catalog.Translate(effective, management.PlatformAndroid)
+	} else {
+		for _, setting := range revisions[0].Policy.Settings {
+			data.PolicySettings = append(data.PolicySettings, policySettingView{Key: string(setting.Key), Label: string(setting.Key), Value: setting.DisplayValue()})
+		}
 	}
 	s.render(w, r, "policy-detail.html", data)
 }

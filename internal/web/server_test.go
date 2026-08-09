@@ -114,7 +114,43 @@ func TestManagementPagesRender(t *testing.T) {
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
 			}
+			if strings.Contains(rec.Body.String(), "The page could not be rendered.") {
+				t.Fatalf("page contains a template error: %s", rec.Body.String())
+			}
 		})
+	}
+}
+
+func TestPolicyDetailShowsCatalogSettingNamesAndValues(t *testing.T) {
+	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	root := management.ManagedRoot{ID: "example", Name: "Example", BaseDN: "dc=example,dc=test"}
+	if err := db.PutManagedRoot(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.PutPolicyRevision(t.Context(), management.PolicyRevision{Policy: management.Policy{
+		ID: "baseline", Name: "Baseline", RootDN: root.BaseDN, Scope: management.ScopeRoot,
+		ScopeDN: root.BaseDN, Settings: []management.Setting{{Key: management.SettingPasscode, Value: "required"}},
+	}, Revision: 1, RootID: root.ID, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(directory.NewMemoryStore(), WithAuthenticationDisabled(), WithOperationalStore(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/policies/baseline", nil))
+	body := rec.Body.String()
+	for _, expected := range []string{"Require a device passcode", "require_passcode", "required"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("policy detail does not contain %q; body = %s", expected, body)
+		}
+	}
+	if strings.Contains(body, "The page could not be rendered.") {
+		t.Fatalf("policy detail contains a template error: %s", body)
 	}
 }
 

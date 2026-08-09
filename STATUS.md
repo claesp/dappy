@@ -14,6 +14,8 @@ Dappy now has server-rendered administration pages for Device policies, managed 
 
 Administrators can add, edit, and delete catalog settings. They can also define platforms and edit the mapping from each setting to each available platform. A setting has a stable name, display name, value type, optional allowed values, and single-value or list cardinality. Policy forms accept one list item per line. Each catalog change creates a new stored catalog revision and an audit event.
 
+Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
+
 Person policies follow the owner link to each Device. They replace matching Device policy values. Values that are not set for the Person still inherit from the Device or directory hierarchy. Unowned Devices use their Device and hierarchy policies.
 
 The release is suitable for local development and interface review. The container path uses local HTTPS and verified LDAPS. The development credentials and local certificate authority are not suitable for production.

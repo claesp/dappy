@@ -1,6 +1,7 @@
 package directory
 
 import (
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -12,7 +13,7 @@ var friendlyAttributes = map[string]string{
 	"title": "Job title", "description": "Description", "uidnumber": "Linux user ID", "gidnumber": "Primary group ID",
 	"homedirectory": "Home folder", "loginshell": "Login shell", "iphostnumber": "Network address", "macaddress": "Hardware address",
 	"serialnumber": "Serial number", "owner": "Owner", "manager": "Manager", "l": "Location", "ou": "Team or unit", "o": "Organization",
-	"userpassword": "Password", "objectclass": "Entry types", "member": "Members", "uniquemember": "Members",
+	"userpassword": "Password", "objectclass": "Entry types", "member": "Members", "uniquemember": "Members", "memberuid": "Members",
 	"dc": "Domain component", "associateddomain": "Domain name", "street": "Street address", "postalcode": "Postal code",
 }
 
@@ -30,7 +31,7 @@ var knownAbbreviations = map[string]string{
 	"ca": "CA", "crl": "CRL", "dc": "DC", "dit": "DIT", "dn": "DN", "dns": "DNS", "dse": "DSE",
 	"gid": "GID", "http": "HTTP", "https": "HTTPS", "ip": "IP", "ldap": "LDAP", "ldaps": "LDAPS",
 	"ldif": "LDIF", "nis": "NIS", "oid": "OID", "pki": "PKI", "rfc": "RFC", "sasl": "SASL",
-	"ssl": "SSL", "tls": "TLS", "uid": "UID", "uri": "URI", "url": "URL", "uuid": "UUID",
+	"posix": "POSIX", "ssl": "SSL", "tls": "TLS", "uid": "UID", "uri": "URI", "url": "URL", "uuid": "UUID",
 }
 
 func FriendlyName(name string) string {
@@ -101,6 +102,29 @@ func HasObjectClass(schema SchemaInfo, name, kind string) bool {
 		}
 	}
 	return false
+}
+
+func DiscoverGroupClasses(schema SchemaInfo) []GroupClass {
+	memberAttributes := []string{"member", "uniqueMember", "memberUid"}
+	groups := []GroupClass{}
+	for _, class := range schema.ObjectClasses {
+		if class.Obsolete || strings.EqualFold(class.Kind, "ABSTRACT") {
+			continue
+		}
+		group := GroupClass{Name: class.Name}
+		for _, field := range schema.FieldsFor([]string{class.Name}, nil) {
+			for _, memberAttribute := range memberAttributes {
+				if strings.EqualFold(field.Name, memberAttribute) {
+					group.MemberAttributes = append(group.MemberAttributes, field.Name)
+				}
+			}
+		}
+		if len(group.MemberAttributes) > 0 {
+			groups = append(groups, group)
+		}
+	}
+	slices.SortFunc(groups, func(a, b GroupClass) int { return strings.Compare(a.Name, b.Name) })
+	return groups
 }
 
 func parseObjectClass(definition string) ObjectClass {

@@ -14,6 +14,7 @@ var ErrNotFound = errors.New("directory entry not found")
 type MemoryStore struct {
 	mu        sync.RWMutex
 	users     []User
+	groups    []Group
 	computers []Computer
 	nextID    int
 }
@@ -30,6 +31,10 @@ func NewMemoryStore() *MemoryStore {
 			{ID: "u-105", Username: "sara.berg", FirstName: "Sara", LastName: "Berg", DisplayName: "Sara Berg", Email: "sara.berg@example.test", Department: "Design", Title: "Product Designer", Phone: "+46 70 555 05 34", Status: StatusActive, Groups: []string{"design", "vpn-users"}, CreatedAt: now.AddDate(0, -8, 0), LastLogin: now.Add(-44 * time.Minute)},
 			{ID: "u-106", Username: "leo.martin", FirstName: "Leo", LastName: "Martin", DisplayName: "Leo Martin", Email: "leo.martin@example.test", Department: "Sales", Title: "Account Executive", Phone: "+46 70 555 06 55", Status: StatusActive, Groups: []string{"sales", "crm-users"}, CreatedAt: now.AddDate(-1, -2, 0), LastLogin: now.Add(-7 * time.Hour)},
 		},
+		groups: []Group{
+			{ID: "g-301", DN: "cn=platform-team,ou=groups,fake", Name: "Platform team", Description: "People who maintain the platform", Type: "Group of names", MemberCount: 2, Members: []GroupMember{{ID: "u-101", Name: "Maya Chen", Username: "maya.chen", Person: true}, {ID: "u-102", Name: "Oskar Lind", Username: "oskar.lind", Person: true}}},
+			{ID: "g-302", DN: "cn=vpn-users,ou=groups,fake", Name: "VPN users", Description: "People who can use the private network", Type: "POSIX group", MemberCount: 3, Members: []GroupMember{{ID: "u-101", Name: "Maya Chen", Username: "maya.chen", Person: true}, {ID: "u-102", Name: "Oskar Lind", Username: "oskar.lind", Person: true}, {ID: "u-105", Name: "Sara Berg", Username: "sara.berg", Person: true}}},
+		},
 		computers: []Computer{
 			{ID: "c-201", Name: "atlas-01", FQDN: "atlas-01.example.test", IPAddress: "10.20.1.11", OS: "Ubuntu 24.04 LTS", Owner: "Maya Chen", Location: "Stockholm · Rack A3", Status: StatusActive, LastSeen: now.Add(-4 * time.Minute), Description: "Primary build worker"},
 			{ID: "c-202", Name: "fjord-07", FQDN: "fjord-07.example.test", IPAddress: "10.20.2.37", OS: "Fedora 42", Owner: "Sara Berg", Location: "Stockholm · Studio", Status: StatusActive, LastSeen: now.Add(-21 * time.Minute), Description: "Design workstation"},
@@ -40,7 +45,7 @@ func NewMemoryStore() *MemoryStore {
 }
 
 func (s *MemoryStore) Schema() SchemaInfo {
-	return SchemaInfo{BaseDN: "fake", PeopleDN: "fake", ComputersDN: "fake", PersonClass: "fake person", ComputerClass: "fake computer"}
+	return SchemaInfo{BaseDN: "fake", PeopleDN: "fake", ComputersDN: "fake", PersonClass: "fake person", ComputerClass: "fake computer", GroupClasses: []GroupClass{{Name: "fake group", MemberAttributes: []string{"member"}}}}
 }
 
 func (s *MemoryStore) ServerInfo() (ServerInfo, error) {
@@ -148,6 +153,30 @@ func (s *MemoryStore) DeleteUser(id string) error {
 		}
 	}
 	return ErrNotFound
+}
+
+func (s *MemoryStore) GroupPage(query string, request PageRequest) (Page[Group], error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	groups := make([]Group, 0, len(s.groups))
+	for _, group := range s.groups {
+		if matches(query, group.Name, group.Description, group.Type) {
+			groups = append(groups, group)
+		}
+	}
+	slices.SortFunc(groups, func(a, b Group) int { return strings.Compare(a.Name, b.Name) })
+	return slicePage(groups, request), nil
+}
+
+func (s *MemoryStore) Group(id string) (Group, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, group := range s.groups {
+		if group.ID == id {
+			return group, true
+		}
+	}
+	return Group{}, false
 }
 
 func (s *MemoryStore) Computers(query, status string) []Computer {

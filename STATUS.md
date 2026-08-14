@@ -6,6 +6,8 @@ Last update: 2026-08-09
 
 Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
+Dappy detects Group object classes from the member attributes in the server schema. The Groups page supports search and pagination. A Group page shows its members. A Person member links to the matching Person page. Other distinguished-name members link to the general directory entry page.
+
 Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 
 Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind Device management repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.
@@ -21,6 +23,8 @@ Settings support shared values, optional platform overrides, and values that are
 The Podman stack seeds a repeatable Policy dataset in a new operational database. It has two managed roots and Policies for root, container, Device, Person, and temporary-exception scopes. The data includes lists, Apple and Android values, Person-over-Device precedence, and an example disabled Policy. Other deployments receive only the primary baseline by default.
 
 `make container-up` builds both images, starts the directory, and waits for its health check before it starts Dappy. This explicit gate is required because the local Podman Compose provider does not enforce the health condition in `depends_on`.
+
+The navigation menu hides Certificates. The route and certificate code remain available for future work.
 
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 

@@ -22,7 +22,9 @@ The browser loads one local CSS file. It does not run JavaScript.
 
 `internal/auth` creates secure session and form tokens. It stores sessions in memory.
 
-`internal/directory` owns LDAP access, schema parsing, friendly field names, and focused people and device adapters.
+`internal/directory` owns LDAP access, schema parsing, friendly field names, and focused People, Group, and Device adapters.
+
+Dappy does not use a fixed list of Group object classes. It finds schema classes that permit `member`, `uniqueMember`, or `memberUid`. Distinguished-name members link to People or general directory entries. Username members link to People when Dappy can resolve the username.
 
 `internal/web` owns routes, validation, templates, and static files.
 

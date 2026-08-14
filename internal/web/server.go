@@ -55,6 +55,8 @@ type pageData struct {
 	Title, Section, Query, Status, Flash string
 	Users                                []directory.User
 	User                                 directory.User
+	Groups                               []directory.Group
+	Group                                directory.Group
 	Computers                            []directory.Computer
 	Computer                             directory.Computer
 	Stats                                stats
@@ -210,6 +212,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /users/{id}/edit", s.userEdit)
 	s.mux.HandleFunc("POST /users/{id}", s.userUpdate)
 	s.mux.HandleFunc("POST /users/{id}/delete", s.userDelete)
+	s.mux.HandleFunc("GET /groups", s.groups)
+	s.mux.HandleFunc("GET /groups/{id}", s.groupDetail)
 	s.mux.HandleFunc("GET /computers", s.computers)
 	s.mux.HandleFunc("GET /computers/new", s.computerNew)
 	s.mux.HandleFunc("POST /computers", s.computerCreate)
@@ -336,6 +340,35 @@ func (s *Server) userDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	s.trackDirectoryLink(r.Context(), v.ID, "person")
 	s.render(w, r, "user-detail.html", pageData{Title: v.DisplayName, Section: "users", User: v, Flash: r.URL.Query().Get("notice")})
+}
+
+func (s *Server) groups(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query().Get("q")
+	page, err := s.store.GroupPage(query, directoryPageRequest(r))
+	data := pageData{Title: "Groups", Section: "groups", Query: query, Groups: page.Items, Pagination: paginationFor(r, page.NextCookie, len(page.Items), page.Total)}
+	if err != nil {
+		data.PageError = "Dappy could not read the Group entries."
+	}
+	s.render(w, r, "groups.html", data)
+}
+
+func (s *Server) groupDetail(w http.ResponseWriter, r *http.Request) {
+	group, ok := s.store.Group(r.PathValue("id"))
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	s.trackDirectoryLink(r.Context(), group.ID, "group")
+	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	const pageSize = 50
+	total := len(group.Members)
+	start := min((page-1)*pageSize, total)
+	end := min(start+pageSize, total)
+	group.Members = group.Members[start:end]
+	s.render(w, r, "group-detail.html", pageData{Title: group.Name, Section: "groups", Group: group, Pagination: offsetPagination(r, page, pageSize, total)})
 }
 func (s *Server) userNew(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "user-form.html", pageData{Title: "Add person", Section: "users", User: directory.User{Status: directory.StatusActive, LoginShell: "/bin/bash"}})

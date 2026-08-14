@@ -1,0 +1,6 @@
+{{define "groups.html"}}{{template "top" .}}
+<div class="page-heading"><div><p class="eyebrow">Group entries</p><h1>Groups</h1><p>View directory Groups and their members.</p></div></div>
+<form class="toolbar"><label class="search"><span>⌕</span><input name="q" value="{{.Query}}" placeholder="Search name or description"></label><button class="button secondary">Search</button></form>
+{{if .PageError}}<div class="form-error">{{.PageError}}</div>{{end}}
+<section class="panel table-panel"><div class="table-title"><h2>{{len .Groups}} Groups on this page</h2><span>{{len .Schema.GroupClasses}} Group types</span></div><div class="table-wrap"><table><thead><tr><th>Group</th><th>Type</th><th>Members</th><th></th></tr></thead><tbody>{{range .Groups}}<tr><td><a class="identity" href="/groups/{{.ID}}"><span class="group-icon">●</span><span><strong>{{.Name}}</strong><small>{{if .Description}}{{.Description}}{{else}}{{.DN}}{{end}}</small></span></a></td><td>{{.Type}}</td><td>{{.MemberCount}}</td><td><a class="more" href="/groups/{{.ID}}">›</a></td></tr>{{else}}<tr><td class="empty" colspan="4">No Groups found.</td></tr>{{end}}</tbody></table></div></section>
+{{template "pagination" .Pagination}}{{template "bottom" .}}{{end}}

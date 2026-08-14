@@ -12,6 +12,8 @@ The current release connects to a directory server. It reads the server schema a
 - Search and status filters for people and devices
 - Server-side pagination for every LDAP entry table
 - View, create, edit, and delete people
+- Search Groups and view their members
+- Links from Group members to Person pages
 - View, create, edit, and delete devices
 - Focused management for organizational units, organizations, and domains
 - Bounded one-level navigation for large organizational hierarchies
@@ -39,6 +41,8 @@ The current release connects to a directory server. It reads the server schema a
 - Replaceable Apple and Android policy mappings
 - Managed-root administration and stable directory entry links
 - Certificate inventory and administrator audit history
+
+The Certificates page remains available at `/certificates`. The navigation menu hides this future feature.
 
 ## Run locally
 

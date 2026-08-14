@@ -46,10 +46,11 @@ The generated dataset contains:
 
 - 1,008 fake people.
 - 1,008 devices, with one device assigned to each person.
+- 144 Groups, with seven Person members in each Group.
 - 824 organizational units in two parallel seven-level hierarchies.
 - 2,840 generated LDAP entries in total.
 
-The small base dataset adds two more people, one more device, and two more organizational units.
+The small base dataset adds two more people, one more device, three Groups, and three organizational units. The Groups use `groupOfNames`, `groupOfUniqueNames`, and `posixGroup`.
 
 A leaf path has this form:
 

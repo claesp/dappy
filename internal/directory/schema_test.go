@@ -54,6 +54,22 @@ func TestHasObjectClass(t *testing.T) {
 	}
 }
 
+func TestDiscoverGroupClassesUsesPublishedMemberAttributes(t *testing.T) {
+	schema := SchemaInfo{
+		ObjectClasses: []ObjectClass{
+			{Name: "top", Kind: "ABSTRACT"},
+			{Name: "memberContainer", Kind: "ABSTRACT", Allowed: []string{"member"}},
+			{Name: "customTeam", Kind: "STRUCTURAL", Superior: "memberContainer", Required: []string{"cn"}},
+			{Name: "ordinaryEntry", Kind: "STRUCTURAL", Required: []string{"cn"}},
+		},
+		AttributeTypes: []AttributeType{{Name: "cn"}, {Name: "member"}},
+	}
+	groups := DiscoverGroupClasses(schema)
+	if len(groups) != 1 || groups[0].Name != "customTeam" || len(groups[0].MemberAttributes) != 1 || groups[0].MemberAttributes[0] != "member" {
+		t.Fatalf("DiscoverGroupClasses() = %#v", groups)
+	}
+}
+
 func TestParseObjectClass(t *testing.T) {
 	item := parseObjectClass("( 1.2.3 NAME 'examplePerson' DESC 'Example person' SUP person STRUCTURAL MUST ( cn $ sn ) MAY ( mail $ customCode ) )")
 	if item.Name != "examplePerson" || item.Superior != "person" || len(item.Required) != 2 || len(item.Allowed) != 2 {

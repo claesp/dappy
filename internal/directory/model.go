@@ -44,6 +44,17 @@ type Computer struct {
 	Description string
 }
 
+type Group struct {
+	ID, DN, Name, Description, Type string
+	Members                         []GroupMember
+	MemberCount                     int
+}
+
+type GroupMember struct {
+	ID, DN, Name, Username string
+	Person                 bool
+}
+
 type UserInput struct {
 	Username, FirstName, LastName, Email, Department, Title, Phone string
 	UIDNumber, GIDNumber, HomeFolder, LoginShell                   string
@@ -66,6 +77,12 @@ type SchemaInfo struct {
 	NameForms                               []NameForm
 	ContentRules                            []ContentRule
 	StructureRules                          []StructureRule
+	GroupClasses                            []GroupClass
+}
+
+type GroupClass struct {
+	Name             string
+	MemberAttributes []string
 }
 
 type ObjectClass struct {
@@ -151,6 +168,8 @@ type Store interface {
 	CreateUser(UserInput) (User, error)
 	UpdateUser(string, UserInput) (User, error)
 	DeleteUser(string) error
+	GroupPage(string, PageRequest) (Page[Group], error)
+	Group(string) (Group, bool)
 	Computers(query, status string) []Computer
 	ComputerPage(query, status string, request PageRequest) (Page[Computer], error)
 	Computer(id string) (Computer, bool)

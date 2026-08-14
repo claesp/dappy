@@ -63,6 +63,7 @@ for region in "${regions[@]}"; do
 					computers_dn="ou=machines,$computers_shift_dn"
 					write_unit crew "$people_shift_dn"
 					write_unit machines "$computers_shift_dn"
+					dappy_group_member_dns=()
 
 					for seat in 1 2 3 4 5 6 7; do
 						person_number=$((person_number + 1))
@@ -73,6 +74,7 @@ for region in "${regions[@]}"; do
 						last_name=${last_names[$last_index]}
 						uid="person$person_id"
 						person_dn="uid=$uid,$people_dn"
+						dappy_group_member_dns+=("$person_dn")
 						uid_number=$((20000 + person_number))
 						computer_index=$(((person_number - 1) % ${#computer_names[@]}))
 						computer_prefix=${computer_names[$computer_index]}
@@ -111,10 +113,20 @@ for region in "${regions[@]}"; do
 							echo
 						}
 					done
+					{
+						echo "dn: cn=$shift-members,$people_shift_dn"
+						echo "objectClass: groupOfNames"
+						echo "cn: $shift-members"
+						echo "description: Members of the $shift shift in $team, $department, $division, $region"
+						for dappy_member_dn in "${dappy_group_member_dns[@]}"; do
+							echo "member: $dappy_member_dn"
+						done
+						echo
+					}
 				done
 			done
 		done
 	done
 done
 
-echo "Generated $person_number people, $person_number computers, and a seven-level OU hierarchy in $output_file" >&3
+echo "Generated $person_number people, $person_number computers, 144 groups, and a seven-level OU hierarchy in $output_file" >&3

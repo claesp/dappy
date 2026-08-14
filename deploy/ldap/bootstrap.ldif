@@ -11,6 +11,10 @@ dn: ou=computers,dc=example,dc=test
 objectClass: organizationalUnit
 ou: computers
 
+dn: ou=groups,dc=example,dc=test
+objectClass: organizationalUnit
+ou: groups
+
 dn: uid=maya.chen,ou=people,dc=example,dc=test
 objectClass: inetOrgPerson
 objectClass: posixAccount
@@ -52,3 +56,24 @@ serialNumber: DAPPY-ATLAS-001
 owner: uid=maya.chen,ou=people,dc=example,dc=test
 l: Stockholm rack A3
 description: Primary build worker
+
+dn: cn=platform-team,ou=groups,dc=example,dc=test
+objectClass: groupOfNames
+cn: platform-team
+description: People who maintain the platform
+member: uid=maya.chen,ou=people,dc=example,dc=test
+member: uid=oskar.lind,ou=people,dc=example,dc=test
+
+dn: cn=directory-reviewers,ou=groups,dc=example,dc=test
+objectClass: groupOfUniqueNames
+cn: directory-reviewers
+description: People who review directory changes
+uniqueMember: uid=oskar.lind,ou=people,dc=example,dc=test
+
+dn: cn=vpn-users,ou=groups,dc=example,dc=test
+objectClass: posixGroup
+cn: vpn-users
+description: People who can use the private network
+gidNumber: 12000
+memberUid: maya.chen
+memberUid: oskar.lind

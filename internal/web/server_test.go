@@ -71,7 +71,7 @@ func testServer(t *testing.T) *Server {
 
 func TestPagesRender(t *testing.T) {
 	s := testServer(t)
-	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/computers", "/computers/c-201", "/computers/c-201/policy", "/computers/new", "/structure", "/directory/admin", "/server-status", "/healthz"} {
+	for _, path := range []string{"/", "/users", "/users/u-101", "/users/new", "/groups", "/groups/g-301", "/computers", "/computers/c-201", "/computers/c-201/policy", "/computers/new", "/structure", "/directory/admin", "/server-status", "/healthz"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()
@@ -569,10 +569,30 @@ func TestSidebarGroupsAdvancedAndAdministrativePages(t *testing.T) {
 	}
 	advanced := strings.Index(body, `<span>Advanced</span>`)
 	policies := strings.Index(body, `href="/policies"`)
-	certificates := strings.Index(body, `href="/certificates"`)
 	audit := strings.Index(body, `href="/audit"`)
-	if advanced < 0 || policies < advanced || certificates < policies || audit < certificates {
-		t.Fatalf("sidebar order is not Advanced, Policies, Certificates, Audit")
+	if advanced < 0 || policies < advanced || audit < policies {
+		t.Fatalf("sidebar order is not Advanced, Policies, Audit")
+	}
+	people := strings.Index(body, `href="/users"`)
+	groups := strings.Index(body, `href="/groups"`)
+	devices := strings.Index(body, `href="/computers"`)
+	if people < 0 || groups < people || devices < groups {
+		t.Fatalf("sidebar order is not People, Groups, Devices")
+	}
+	if strings.Contains(body, `href="/certificates"`) {
+		t.Fatal("sidebar contains the hidden Certificates link")
+	}
+}
+
+func TestGroupDetailLinksPersonMembers(t *testing.T) {
+	s := testServer(t)
+	recorder := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/groups/g-301", nil))
+	body := recorder.Body.String()
+	for _, expected := range []string{"Platform team", "2 members", `href="/users/u-101"`, "Maya Chen", `href="/users/u-102"`, "Oskar Lind"} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("Group detail does not contain %q; body = %s", expected, body)
+		}
 	}
 }
 

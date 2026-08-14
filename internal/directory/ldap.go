@@ -185,6 +185,7 @@ func discoverSchema(conn *ldap.Conn, config LDAPConfig) (SchemaInfo, error) {
 	}
 	slices.SortFunc(info.ObjectClasses, func(a, b ObjectClass) int { return strings.Compare(a.Name, b.Name) })
 	slices.SortFunc(info.AttributeTypes, func(a, b AttributeType) int { return strings.Compare(a.Name, b.Name) })
+	info.GroupClasses = DiscoverGroupClasses(info)
 	return info, nil
 }
 
@@ -336,6 +337,126 @@ func (s *LDAPStore) loadUser(dn string) (User, error) {
 	return user, nil
 }
 func (s *LDAPStore) DeleteUser(id string) error { return s.deleteID(id) }
+
+func (s *LDAPStore) GroupPage(query string, pageRequest PageRequest) (Page[Group], error) {
+	filter := s.groupFilter()
+	if filter == "" {
+		return Page[Group]{}, nil
+	}
+	if groupQuery := strings.TrimSpace(query); groupQuery != "" {
+		escaped := ldap.EscapeFilter(groupQuery)
+		filter = "(&" + filter + "(|(cn=*" + escaped + "*)(description=*" + escaped + "*)))"
+	}
+	result, nextCookie, total, err := s.pagedSearch(s.config.BaseDN, filter, []string{"objectClass", "cn", "description", "member", "uniqueMember", "memberUid"}, pageRequest)
+	if err != nil {
+		return Page[Group]{}, err
+	}
+	groups := make([]Group, 0, len(result.Entries))
+	for _, entry := range result.Entries {
+		groups = append(groups, s.groupFromLDAP(entry, nil, nil))
+	}
+	slices.SortFunc(groups, func(a, b Group) int { return strings.Compare(a.Name, b.Name) })
+	return Page[Group]{Items: groups, NextCookie: nextCookie, Total: total}, nil
+}
+
+func (s *LDAPStore) Group(id string) (Group, bool) {
+	dn, err := decodeID(id)
+	if err != nil {
+		return Group{}, false
+	}
+	filter := s.groupFilter()
+	if filter == "" {
+		return Group{}, false
+	}
+	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)
+	if err != nil {
+		return Group{}, false
+	}
+	defer conn.Close()
+	result, err := conn.Search(ldap.NewSearchRequest(dn, ldap.ScopeBaseObject, ldap.NeverDerefAliases, 1, 10, false, filter, []string{"objectClass", "cn", "description", "member", "uniqueMember", "memberUid"}, nil))
+	if err != nil || len(result.Entries) != 1 {
+		return Group{}, false
+	}
+	peopleByDN, peopleByUsername := map[string]User{}, map[string]User{}
+	if s.schema.PersonClass != "" {
+		people, searchErr := conn.Search(ldap.NewSearchRequest(s.config.BaseDN, ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 15, false, "(objectClass="+ldap.EscapeFilter(s.schema.PersonClass)+")", []string{"uid", "cn", "displayName"}, nil))
+		if searchErr != nil {
+			return Group{}, false
+		}
+		for _, entry := range people.Entries {
+			person := userFromLDAP(entry)
+			peopleByDN[strings.ToLower(entry.DN)] = person
+			if person.Username != "" {
+				peopleByUsername[strings.ToLower(person.Username)] = person
+			}
+		}
+	}
+	return s.groupFromLDAP(result.Entries[0], peopleByDN, peopleByUsername), true
+}
+
+func (s *LDAPStore) groupFilter() string {
+	filters := make([]string, 0, len(s.schema.GroupClasses))
+	for _, class := range s.schema.GroupClasses {
+		filters = append(filters, "(objectClass="+ldap.EscapeFilter(class.Name)+")")
+	}
+	if len(filters) == 0 {
+		return ""
+	}
+	if len(filters) == 1 {
+		return filters[0]
+	}
+	return "(|" + strings.Join(filters, "") + ")"
+}
+
+func (s *LDAPStore) groupFromLDAP(entry *ldap.Entry, peopleByDN, peopleByUsername map[string]User) Group {
+	group := Group{ID: encodeID(entry.DN), DN: entry.DN, Name: first(entry.GetAttributeValue("cn"), entry.DN), Description: entry.GetAttributeValue("description")}
+	types := []string{}
+	for _, class := range s.schema.GroupClasses {
+		if containsFold(entry.GetAttributeValues("objectClass"), class.Name) {
+			types = append(types, FriendlyName(class.Name))
+		}
+	}
+	group.Type = strings.Join(types, ", ")
+	seen := map[string]bool{}
+	for _, attribute := range []string{"member", "uniqueMember", "memberUid"} {
+		for _, value := range entry.GetAttributeValues(attribute) {
+			member := groupMember(value, strings.EqualFold(attribute, "memberUid"), peopleByDN, peopleByUsername)
+			key := strings.ToLower(first(member.DN, member.Username, member.Name))
+			if key == "" || seen[key] {
+				continue
+			}
+			seen[key] = true
+			group.Members = append(group.Members, member)
+		}
+	}
+	slices.SortFunc(group.Members, func(a, b GroupMember) int { return strings.Compare(a.Name, b.Name) })
+	group.MemberCount = len(group.Members)
+	return group
+}
+
+func groupMember(value string, usernameReference bool, peopleByDN, peopleByUsername map[string]User) GroupMember {
+	value = strings.TrimSpace(value)
+	if usernameReference {
+		if person, exists := peopleByUsername[strings.ToLower(value)]; exists {
+			return GroupMember{ID: person.ID, DN: person.DN, Name: person.DisplayName, Username: person.Username, Person: true}
+		}
+		return GroupMember{Name: value, Username: value}
+	}
+	dn := value
+	if hash := strings.LastIndex(dn, "#"); hash > 0 {
+		if _, err := ldap.ParseDN(dn); err != nil {
+			dn = dn[:hash]
+		}
+	}
+	if person, exists := peopleByDN[strings.ToLower(dn)]; exists {
+		return GroupMember{ID: person.ID, DN: person.DN, Name: person.DisplayName, Username: person.Username, Person: true}
+	}
+	name := dn
+	if parsed, err := ldap.ParseDN(dn); err == nil && len(parsed.RDNs) > 0 && len(parsed.RDNs[0].Attributes) > 0 {
+		name = parsed.RDNs[0].Attributes[0].Value
+	}
+	return GroupMember{ID: encodeID(dn), DN: dn, Name: name}
+}
 
 func (s *LDAPStore) Computers(query, status string) []Computer {
 	conn, err := s.connect(s.config.BindDN, s.config.BindPassword)

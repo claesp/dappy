@@ -51,6 +51,14 @@ func TestLDAPStoreIntegration(t *testing.T) {
 	if err != nil || len(secondPage.Items) != 25 || secondPage.Items[0].ID == firstPage.Items[0].ID {
 		t.Fatalf("second user page failed: %d items, %v", len(secondPage.Items), err)
 	}
+	groupPage, err := store.GroupPage("", PageRequest{Size: 25})
+	if err != nil || len(groupPage.Items) != 25 || len(groupPage.NextCookie) == 0 {
+		t.Fatalf("first Group page failed: %d items, %v", len(groupPage.Items), err)
+	}
+	group, ok := store.Group(groupPage.Items[0].ID)
+	if !ok || group.MemberCount == 0 || len(group.Members) == 0 {
+		t.Fatalf("Group detail failed: %#v", group)
+	}
 	entries, err := store.Entries("maya")
 	if err != nil {
 		t.Fatal(err)

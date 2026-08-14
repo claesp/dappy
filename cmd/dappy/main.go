@@ -18,6 +18,8 @@ import (
 	"dappy/internal/web"
 )
 
+var version = "dev"
+
 func main() {
 	addr := envOr("DAPPY_ADDR", ":8080")
 	startupContext, startupCancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -73,7 +75,7 @@ func main() {
 	if certFile != "" {
 		scheme = "https"
 	}
-	log.Printf("Dappy is ready at %s://localhost%s", scheme, addr)
+	log.Printf("Dappy %s is ready at %s://localhost%s", version, scheme, addr)
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           server.Handler(),

@@ -1,6 +1,6 @@
 # Project status
 
-Last update: 2026-08-09
+Last update: 2026-08-14
 
 ## Release state
 
@@ -31,6 +31,8 @@ The Podman stack seeds a repeatable Policy dataset in a new operational database
 `make container-up` builds both images, starts the directory, and waits for its health check before it starts Dappy. This explicit gate is required because the local Podman Compose provider does not enforce the health condition in `depends_on`.
 
 The navigation menu hides Certificates. The route and certificate code remain available for future work.
+
+GitHub Actions builds the Dappy image for AMD64 and ARM64. Pull requests validate both image platforms without publishing. The default branch publishes an `edge` image. A Semantic Versioning tag such as `v0.1.0` publishes stable version tags to GitHub Container Registry. Images include source, revision, version, creation-time, provenance, and software-bill-of-materials metadata.
 
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 

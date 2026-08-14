@@ -1,0 +1,14 @@
+.git
+.github
+data
+deploy/tls
+docs
+scripts
+*.db
+*.db-shm
+*.db-wal
+AGENTS.md
+Makefile
+README.md
+STATUS.md
+compose.yaml

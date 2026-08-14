@@ -31,6 +31,7 @@ The current release connects to a directory server. It reads the server schema a
 - HTTPS for the web interface and verified LDAPS for the directory server
 - Unit and HTTP tests
 - Application and directory server container definitions
+- Multi-platform container builds for AMD64 and ARM64
 - A repeatable scale dataset with more than 1,000 people and matching devices
 - A SQLite operational database for managed roots and policy revisions
 - A certificate manager with local storage and an external issuer boundary
@@ -100,6 +101,7 @@ make container-down
 - [Interface language](docs/interface-language.md)
 - [Schema-aware interface](docs/schema-discovery.md)
 - [LDIF export](docs/ldif-export.md)
+- [Release and container image](docs/releases.md)
 - [Local TLS certificates](docs/tls.md)
 - [Server status and administrator entry](docs/server-status.md)
 - [Entry table pagination](docs/pagination.md)

@@ -32,7 +32,7 @@ The Podman stack seeds a repeatable Policy dataset in a new operational database
 
 The navigation menu hides Certificates. The route and certificate code remain available for future work.
 
-GitHub Actions builds the Dappy image for AMD64 and ARM64. Pull requests validate both image platforms without publishing. The default branch publishes an `edge` image. A Semantic Versioning tag such as `v0.1.0` publishes stable version tags to GitHub Container Registry. Images include source, revision, version, creation-time, provenance, and software-bill-of-materials metadata.
+GitHub Actions builds the Dappy image for AMD64 and ARM64. Pull requests validate both image platforms without publishing. The default branch publishes an `edge` image. A Semantic Versioning tag such as `v0.1.0` publishes the exact Git tag and stable version aliases to GitHub Container Registry. Images include source, revision, version, creation-time, provenance, and software-bill-of-materials metadata. The same Git tag builds static Linux AMD64 and AArch64 binary archives, writes SHA-256 checksums, and creates a GitHub Release with those files.
 
 Dappy uses the MIT License. The copyright holder is Dappy Maintainers.
 

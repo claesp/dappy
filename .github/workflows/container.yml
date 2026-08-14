@@ -1,4 +1,4 @@
-name: Container image
+name: Build and release
 
 on:
   push:
@@ -98,6 +98,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
+            type=ref,event=tag,priority=1000
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
@@ -122,3 +123,58 @@ jobs:
           cache-to: type=gha,mode=max
           provenance: ${{ github.event_name != 'pull_request' && 'mode=max' || 'false' }}
           sbom: ${{ github.event_name != 'pull_request' }}
+
+  release:
+    name: Create GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs:
+      - verify
+      - image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Build release binaries
+        shell: bash
+        run: |
+          dappy_version="${GITHUB_REF_NAME#v}"
+          for dappy_arch in amd64 arm64; do
+            dappy_archive_arch="$dappy_arch"
+            if [[ "$dappy_arch" == "arm64" ]]; then
+              dappy_archive_arch="aarch64"
+            fi
+            dappy_package="dappy_${dappy_version}_linux_${dappy_archive_arch}"
+            mkdir -p "dist/$dappy_package"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$dappy_arch" go build \
+              -trimpath \
+              -ldflags="-s -w -X main.version=$GITHUB_REF_NAME" \
+              -o "dist/$dappy_package/dappy" \
+              ./cmd/dappy
+            cp LICENSE README.md "dist/$dappy_package/"
+            tar -C dist -czf "dist/$dappy_package.tar.gz" "$dappy_package"
+          done
+          cd dist
+          sha256sum ./*.tar.gz > checksums.txt
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            ./dist/*.tar.gz \
+            ./dist/checksums.txt \
+            --verify-tag \
+            --generate-notes \
+            --title "Dappy $GITHUB_REF_NAME"

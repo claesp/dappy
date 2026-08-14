@@ -110,3 +110,7 @@ make container-down
 ## Safety notice
 
 Do not use the development settings in production. They use a public password and a local development CA. Production use also needs protected secret storage, a restricted service account, persistent session storage, and an audit log.
+
+## License
+
+Dappy is available under the [MIT License](LICENSE). Copyright 2026 Dappy Maintainers.

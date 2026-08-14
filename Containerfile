@@ -22,7 +22,8 @@ LABEL org.opencontainers.image.title="Dappy" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.created="${BUILD_DATE}" \
-      org.opencontainers.image.source="https://github.com/claesp/dappy"
+      org.opencontainers.image.source="https://github.com/claesp/dappy" \
+      org.opencontainers.image.licenses="MIT"
 RUN apk add --no-cache su-exec && addgroup -S dappy && adduser -S -G dappy dappy
 COPY --from=build /out/dappy /usr/local/bin/dappy
 COPY deploy/app/entrypoint.sh /usr/local/bin/dappy-entrypoint

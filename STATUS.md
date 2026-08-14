@@ -10,6 +10,8 @@ Dappy detects Group object classes from the member attributes in the server sche
 
 The Structure page lists every direct child entry. It identifies People, Groups, Devices, common containers, and other structural object classes from the discovered schema. Each row can browse child entries and open the matching detail page.
 
+The general entry form lists optional capabilities in a bounded table. The table shows the human name, schema name, and server description. A user can select multiple capabilities without JavaScript.
+
 Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 
 Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind Device management repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.

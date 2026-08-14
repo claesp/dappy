@@ -158,6 +158,40 @@ func TestManagementPagesRender(t *testing.T) {
 	}
 }
 
+func TestEntryFormOrganizesAdditionalCapabilitiesInTable(t *testing.T) {
+	s := testServer(t)
+	var page bytes.Buffer
+	data := pageData{
+		Title:   "Add directory entry",
+		Section: "directory",
+		Classes: []directory.ObjectClass{{Name: "person", Description: "A person"}},
+		AuxClasses: []directory.ObjectClass{
+			{Name: "posixAccount", Description: "Adds Linux account fields"},
+			{Name: "pkiUser"},
+		},
+		Schema: s.store.Schema(),
+	}
+	if err := s.templates.ExecuteTemplate(&page, "entry-form.html", data); err != nil {
+		t.Fatal(err)
+	}
+	body := page.String()
+	for _, expected := range []string{
+		`class="capability-table"`,
+		"2 optional capabilities",
+		"Capability",
+		"Purpose",
+		`id="aux-posixAccount"`,
+		`for="aux-posixAccount"`,
+		"POSIX account",
+		"Adds Linux account fields",
+		"No description is available.",
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("entry form does not contain %q; body = %s", expected, body)
+		}
+	}
+}
+
 func TestPolicyDetailShowsCatalogSettingNamesAndValues(t *testing.T) {
 	db, err := database.OpenSQLite(t.Context(), filepath.Join(t.TempDir(), "dappy.db"))
 	if err != nil {

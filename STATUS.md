@@ -6,7 +6,7 @@ Last update: 2026-08-09
 
 Dappy connects to the included directory server. An administrator must sign in with a server administrator account. Dappy reads entries and schema information from the live server. People and device changes update the directory database.
 
-Dappy detects Group object classes from the member attributes in the server schema. The Groups page supports search and pagination. A Group page shows its members. A Person member links to the matching Person page. Other distinguished-name members link to the general directory entry page.
+Dappy detects Group object classes from the member attributes in the server schema. The Groups page supports search and pagination. A Group page shows its members. A Person member links to the matching Person page. Other distinguished-name members link to the general directory entry page. The overview shows the Group count and the first five Groups.
 
 Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 

@@ -96,7 +96,7 @@ type pageData struct {
 	DirectoryLinks                       []management.DirectoryLink
 	Certificates                         []certificateView
 }
-type stats struct{ Users, ActiveUsers, Computers, ActiveComputers int }
+type stats struct{ Users, ActiveUsers, Groups, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
 type structureNode struct {
 	directory.DirectoryEntry
@@ -303,8 +303,9 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	const overviewEntryLimit = 5
 
 	users := s.store.Users("", "")
+	groups, groupErr := s.dashboardGroups()
 	computers := s.store.Computers("", "")
-	st := stats{Users: len(users), Computers: len(computers)}
+	st := stats{Users: len(users), Groups: len(groups), Computers: len(computers)}
 	for _, v := range users {
 		if v.Status == directory.StatusActive {
 			st.ActiveUsers++
@@ -321,8 +322,46 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 	if len(computers) > overviewEntryLimit {
 		computers = computers[:overviewEntryLimit]
 	}
-	s.render(w, r, "dashboard.html", pageData{Title: "Overview", Section: "dashboard", Users: users, Computers: computers, Stats: st, Flash: r.URL.Query().Get("notice")})
+	if len(groups) > overviewEntryLimit {
+		groups = groups[:overviewEntryLimit]
+	}
+	data := pageData{
+		Title:     "Overview",
+		Section:   "dashboard",
+		Users:     users,
+		Groups:    groups,
+		Computers: computers,
+		Stats:     st,
+		Flash:     r.URL.Query().Get("notice"),
+	}
+	if groupErr != nil {
+		data.PageError = "Dappy could not read the Group entries."
+	}
+	s.render(w, r, "dashboard.html", data)
 }
+
+func (s *Server) dashboardGroups() ([]directory.Group, error) {
+	const pageSize = 500
+
+	groups := []directory.Group{}
+	request := directory.PageRequest{Size: pageSize}
+	for {
+		page, err := s.store.GroupPage("", request)
+		if err != nil {
+			return groups, err
+		}
+		groups = append(groups, page.Items...)
+		if len(page.NextCookie) == 0 {
+			break
+		}
+		request.Cookie = page.NextCookie
+	}
+	slices.SortFunc(groups, func(a, b directory.Group) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return groups, nil
+}
+
 func (s *Server) users(w http.ResponseWriter, r *http.Request) {
 	q, st := r.URL.Query().Get("q"), r.URL.Query().Get("status")
 	page, err := s.store.UserPage(q, st, directoryPageRequest(r))

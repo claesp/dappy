@@ -49,6 +49,18 @@ func (s dashboardStore) Computers(query, status string) []directory.Computer {
 	)
 }
 
+func (s dashboardStore) GroupPage(query string, request directory.PageRequest) (directory.Page[directory.Group], error) {
+	page, err := s.MemoryStore.GroupPage(query, request)
+	page.Items = append(page.Items,
+		directory.Group{ID: "g-303", Name: "Group 03", Type: "Group of names", MemberCount: 3},
+		directory.Group{ID: "g-304", Name: "Group 04", Type: "Group of names", MemberCount: 4},
+		directory.Group{ID: "g-305", Name: "Group 05", Type: "Group of names", MemberCount: 5},
+		directory.Group{ID: "g-306", Name: "Group 06", Type: "Group of names", MemberCount: 6},
+	)
+	page.Total = len(page.Items)
+	return page, err
+}
+
 func (offlineStore) ServerInfo() (directory.ServerInfo, error) {
 	return directory.ServerInfo{}, errors.New("directory unavailable")
 }
@@ -608,7 +620,7 @@ func TestDashboardUsesAdministratorNameAndDeviceLanguage(t *testing.T) {
 	}
 }
 
-func TestDashboardShowsFivePeopleAndDevicesWithChevrons(t *testing.T) {
+func TestDashboardShowsCountsAndFiveTopEntries(t *testing.T) {
 	s, err := New(dashboardStore{MemoryStore: directory.NewMemoryStore()}, WithAuthenticationDisabled())
 	if err != nil {
 		t.Fatal(err)
@@ -622,8 +634,16 @@ func TestDashboardShowsFivePeopleAndDevicesWithChevrons(t *testing.T) {
 	if got := strings.Count(body, "class=\"computer-row\""); got != 5 {
 		t.Fatalf("devices shown = %d, want 5", got)
 	}
-	if got := strings.Count(body, "<span class=\"chevron\">›</span>"); got != 10 {
-		t.Fatalf("overview chevrons = %d, want 10", got)
+	if got := strings.Count(body, "class=\"group-row\""); got != 5 {
+		t.Fatalf("Groups shown = %d, want 5", got)
+	}
+	if got := strings.Count(body, "<span class=\"chevron\">›</span>"); got != 15 {
+		t.Fatalf("overview chevrons = %d, want 15", got)
+	}
+	for _, expected := range []string{"<small>Groups</small><strong>6</strong>", "<h2>Groups</h2>", `href="/groups"`} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("dashboard does not contain %q", expected)
+		}
 	}
 }
 

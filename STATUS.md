@@ -20,6 +20,8 @@ Settings support shared values, optional platform overrides, and values that are
 
 The Podman stack seeds a repeatable Policy dataset in a new operational database. It has two managed roots and Policies for root, container, Device, Person, and temporary-exception scopes. The data includes lists, Apple and Android values, Person-over-Device precedence, and an example disabled Policy. Other deployments receive only the primary baseline by default.
 
+`make container-up` builds both images, starts the directory, and waits for its health check before it starts Dappy. This explicit gate is required because the local Podman Compose provider does not enforce the health condition in `depends_on`.
+
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 
 Policy and Device Policy pages build their platform mapping tabs from the active catalog. One server-rendered tab is shown for each platform. The selected mapping uses a query parameter and does not need JavaScript. Long platform target names and their values use separate flexible columns and cannot overlap. The view helper can restrict output to one platform when Dappy can identify a Device platform.

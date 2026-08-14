@@ -20,7 +20,7 @@ check:
 	go test -race ./...
 
 container-up:
-	podman compose up --build
+	./scripts/container-up.sh
 
 container-down:
 	podman compose down

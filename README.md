@@ -52,6 +52,8 @@ Open `http://localhost:8080`.
 
 The Podman configuration sets `DAPPY_SEED_DEVELOPMENT_DATA=true`. A new operational database then receives representative development Policies. Other deployments receive only the primary baseline unless they enable this setting.
 
+Run `make container-up` to start the Podman services. The command can take about one minute on the first start because it waits for the directory health check. Press Control-C to stop both services.
+
 Run all checks:
 
 ```sh

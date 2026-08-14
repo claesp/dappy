@@ -26,6 +26,8 @@ type identifiedStore struct {
 
 type dashboardStore struct{ *directory.MemoryStore }
 
+type mixedStructureStore struct{ *directory.MemoryStore }
+
 type policyStore struct {
 	*directory.MemoryStore
 	device directory.Computer
@@ -59,6 +61,29 @@ func (s dashboardStore) GroupPage(query string, request directory.PageRequest) (
 	)
 	page.Total = len(page.Items)
 	return page, err
+}
+
+func (s mixedStructureStore) Schema() directory.SchemaInfo {
+	schema := s.MemoryStore.Schema()
+	schema.ObjectClasses = []directory.ObjectClass{
+		{Name: "organizationalUnit", Kind: "STRUCTURAL"},
+		{Name: "applicationProcess", Kind: "STRUCTURAL"},
+	}
+	return schema
+}
+
+func (s mixedStructureStore) ChildEntryPage(_ string, _ string, classes []string, _ directory.PageRequest) (directory.Page[directory.DirectoryEntry], error) {
+	if len(classes) != 0 {
+		return directory.Page[directory.DirectoryEntry]{}, errors.New("Structure must not filter entry classes")
+	}
+	entries := []directory.DirectoryEntry{
+		{ID: "ou-1", DN: "ou=team,fake", Name: "Team", ObjectClasses: []string{"organizationalUnit"}},
+		{ID: "u-1", DN: "uid=person,fake", Name: "Person One", ObjectClasses: []string{"fake person"}},
+		{ID: "g-1", DN: "cn=group,fake", Name: "Group One", ObjectClasses: []string{"fake group"}},
+		{ID: "c-1", DN: "cn=device,fake", Name: "Device One", ObjectClasses: []string{"fake computer"}},
+		{ID: "a-1", DN: "cn=service,fake", Name: "Service One", ObjectClasses: []string{"applicationProcess"}},
+	}
+	return directory.Page[directory.DirectoryEntry]{Items: entries, Total: len(entries)}, nil
 }
 
 func (offlineStore) ServerInfo() (directory.ServerInfo, error) {
@@ -604,6 +629,32 @@ func TestGroupDetailLinksPersonMembers(t *testing.T) {
 	for _, expected := range []string{"Platform team", "2 members", `href="/users/u-101"`, "Maya Chen", `href="/users/u-102"`, "Oskar Lind"} {
 		if !strings.Contains(body, expected) {
 			t.Fatalf("Group detail does not contain %q; body = %s", expected, body)
+		}
+	}
+}
+
+func TestStructureShowsEveryDirectChildType(t *testing.T) {
+	s, err := New(mixedStructureStore{MemoryStore: directory.NewMemoryStore()}, WithAuthenticationDisabled())
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	s.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/structure", nil))
+	body := recorder.Body.String()
+	for _, expected := range []string{
+		"5 child entries",
+		"Team",
+		"Person One",
+		`href="/users/u-1"`,
+		"Group One",
+		`href="/groups/g-1"`,
+		"Device One",
+		`href="/computers/c-1"`,
+		"Service One",
+		`href="/directory/a-1"`,
+	} {
+		if !strings.Contains(body, expected) {
+			t.Fatalf("Structure page does not contain %q; body = %s", expected, body)
 		}
 	}
 }

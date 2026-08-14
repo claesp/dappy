@@ -8,6 +8,8 @@ Dappy connects to the included directory server. An administrator must sign in w
 
 Dappy detects Group object classes from the member attributes in the server schema. The Groups page supports search and pagination. A Group page shows its members. A Person member links to the matching Person page. Other distinguished-name members link to the general directory entry page. The overview shows the Group count and the first five Groups.
 
+The Structure page lists every direct child entry. It identifies People, Groups, Devices, common containers, and other structural object classes from the discovered schema. Each row can browse child entries and open the matching detail page.
+
 Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 
 Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind Device management repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.
@@ -46,7 +48,7 @@ The three DIT rule sets are optional. The included server does not publish them.
 
 Well-known LDAP fields have friendly display labels. For example, `givenName` is shown as “First name.” Unknown fields remain available. Dappy creates a readable label from the LDAP name and shows the original name as secondary information.
 
-Focused People, Devices, and Structure pages are convenience views. They use well-known classes only when the server reports them. The Structure page covers `organizationalUnit`, `organization`, `domain`, and `dcObject`. The general Directory pages support other structural and auxiliary classes.
+Focused People, Groups, Devices, and Structure pages are convenience views. They use well-known classes only when the server reports them. Structure returns all direct children without an object-class filter. The general Directory pages support all structural and auxiliary classes.
 
 Friendly names use two presentation-only tables. One maps common attributes and schema names to clear terms. The other preserves known abbreviations such as LDAP, DSE, RFC, CRL, IP, NIS, and PKI. Neither table changes LDAP names or schema behavior.
 
@@ -90,7 +92,7 @@ The main navigation groups Structure, Directory, and Available fields under **Ad
 
 The selected Dappy mark is based on refinement C5. Two Nordic cove curves use one shared path rotated 180 degrees. The SVG is white, grey, and black with increased negative space. CSS adds one bright purple current with a black outline when the interface displays the mark. See `docs/logo.md`.
 
-The Structure page reads one parent location at a time with a one-level server query. A normal link opens each child location. This bounds each result set and supports deep trees without loading the full directory. Amber marks organizational units. Blue marks organizations and domains.
+The Structure page reads one parent location at a time with a one-level server query. It does not filter object classes. A normal link opens the children of that entry. A second link opens the matching Person, Group, Device, or general entry page. This bounds each result set and supports deep trees without loading the full directory. Color identifies common entry types.
 
 Person, device, Structure, and general entry pages use one compact directory path component. It shows human-readable path names instead of a fixed-width directory address. Each valid ancestor links to that location in Structure, and the current entry remains plain text. Path links use the normal text color and gain an underline on hover. The Structure path is below its search controls, shows the parent followed by the current location, and keeps the Parent action with the path. Directory table rows are fully clickable without JavaScript. The overview greets the signed-in administrator by name when the server supplies one.
 

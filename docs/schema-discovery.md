@@ -32,7 +32,7 @@ Dappy also has a small table for known technical abbreviations. It keeps terms s
 
 ## Directory structure
 
-Use **Structure** to manage organizational units, organizations, and domains. Dappy shows entries with `organizationalUnit`, `organization`, `domain`, or `dcObject`. Add and edit pages still come from the live schema. This allows a server to add its own fields and rules.
+Use **Structure** to browse all direct child entries. Dappy identifies People, Groups, Devices, common containers, and other structural object classes from the live schema. Each row can open its children and its matching detail page. Add and edit pages also come from the live schema. This allows a server to add its own fields and rules.
 
 ## General directory pages
 

@@ -39,9 +39,19 @@ func TestLDAPStoreIntegration(t *testing.T) {
 	if err != nil || !serverInfo.Online || serverInfo.Name == "" || len(serverInfo.Sections) != 2 {
 		t.Fatalf("server information failed: %#v, %v", serverInfo, err)
 	}
-	children, err := store.ChildEntryPage(store.Schema().BaseDN, "", []string{"organizationalUnit", "organization", "domain", "dcObject"}, PageRequest{Size: 50})
+	children, err := store.ChildEntryPage(store.Schema().BaseDN, "", nil, PageRequest{Size: 50})
 	if err != nil || len(children.Items) == 0 || len(children.Items) > 50 {
 		t.Fatalf("directory children = %#v, error = %v", children, err)
+	}
+	foundOtherEntry := false
+	for _, child := range children.Items {
+		if child.DN == identity.DN {
+			foundOtherEntry = true
+			break
+		}
+	}
+	if !foundOtherEntry {
+		t.Fatal("directory children do not include the administrator entry")
 	}
 	firstPage, err := store.UserPage("", "", PageRequest{Size: 25})
 	if err != nil || len(firstPage.Items) != 25 || len(firstPage.NextCookie) == 0 {

@@ -100,7 +100,7 @@ type stats struct{ Users, ActiveUsers, Groups, Computers, ActiveComputers int }
 type structureAction struct{ Label, URL string }
 type structureNode struct {
 	directory.DirectoryEntry
-	BrowseURL, Kind string
+	BrowseURL, DetailsURL, Kind, Icon, Style string
 }
 type pagination struct {
 	Page, Count, Total   int
@@ -1835,18 +1835,23 @@ func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
 	if parentDN == "" {
 		parentDN = s.store.Schema().BaseDN
 	}
-	page, err := s.store.ChildEntryPage(parentDN, r.URL.Query().Get("q"), []string{"organizationalUnit", "organization", "domain", "dcObject"}, directoryPageRequest(r))
+	page, err := s.store.ChildEntryPage(parentDN, r.URL.Query().Get("q"), nil, directoryPageRequest(r))
 	data := pageData{Title: "Directory structure", Section: "structure", Query: r.URL.Query().Get("q"), Flash: r.URL.Query().Get("notice"), StructureParent: parentDN}
 	data.Pagination = paginationFor(r, page.NextCookie, len(page.Items), page.Total)
 	if err != nil {
 		data.PageError = "Dappy could not read the directory structure."
 	} else {
+		schema := s.store.Schema()
 		for _, entry := range page.Items {
-			kind := "Organization"
-			if hasClass(entry.ObjectClasses, "organizationalUnit") {
-				kind = "Organizational unit"
-			}
-			data.StructureNodes = append(data.StructureNodes, structureNode{DirectoryEntry: entry, BrowseURL: "/structure?parent=" + url.QueryEscape(entry.DN), Kind: kind})
+			kind, icon, style, detailsURL := structureEntryPresentation(schema, entry)
+			data.StructureNodes = append(data.StructureNodes, structureNode{
+				DirectoryEntry: entry,
+				BrowseURL:      "/structure?parent=" + url.QueryEscape(entry.DN),
+				DetailsURL:     detailsURL,
+				Kind:           kind,
+				Icon:           icon,
+				Style:          style,
+			})
 		}
 	}
 	if !strings.EqualFold(parentDN, s.store.Schema().BaseDN) {
@@ -1869,7 +1874,43 @@ func (s *Server) structure(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, "structure.html", data)
 }
 
+func structureEntryPresentation(schema directory.SchemaInfo, entry directory.DirectoryEntry) (string, string, string, string) {
+	detailsURL := "/directory/" + entry.ID
+	if hasClass(entry.ObjectClasses, schema.PersonClass) {
+		return "Person", "♙", "person", "/users/" + entry.ID
+	}
+	for _, groupClass := range schema.GroupClasses {
+		if hasClass(entry.ObjectClasses, groupClass.Name) {
+			return "Group", "●", "group", "/groups/" + entry.ID
+		}
+	}
+	if hasClass(entry.ObjectClasses, schema.ComputerClass) {
+		return "Device", "▣", "device", "/computers/" + entry.ID
+	}
+	knownTypes := []struct {
+		class, kind, icon, style string
+	}{
+		{class: "organizationalUnit", kind: "Organizational unit", icon: "⌘", style: "unit"},
+		{class: "organization", kind: "Organization", icon: "◎", style: "organization"},
+		{class: "domain", kind: "Domain", icon: "◇", style: "domain"},
+	}
+	for _, knownType := range knownTypes {
+		if hasClass(entry.ObjectClasses, knownType.class) {
+			return knownType.kind, knownType.icon, knownType.style, detailsURL
+		}
+	}
+	for _, class := range schema.ObjectClasses {
+		if strings.EqualFold(class.Kind, "STRUCTURAL") && hasClass(entry.ObjectClasses, class.Name) {
+			return directory.FriendlyName(class.Name), "◇", "entry", detailsURL
+		}
+	}
+	return "Directory entry", "◇", "entry", detailsURL
+}
+
 func hasClass(classes []string, want string) bool {
+	if want == "" {
+		return false
+	}
 	for _, class := range classes {
 		if strings.EqualFold(class, want) {
 			return true

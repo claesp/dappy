@@ -36,6 +36,8 @@ GitHub Actions builds the Dappy image for AMD64 and ARM64. Pull requests validat
 
 Dappy uses the MIT License. The copyright holder is Dappy Maintainers.
 
+The repository includes a short code of conduct, restricted contribution guidelines, a private security-reporting policy, a structured bug-report form, and a pull-request template. Blank public issues are disabled for external reporters.
+
 Stored policy detail pages use the active catalog for setting display names. They show the stable setting name and stored value, including list values. Unknown setting names remain visible when a setting was removed from the active catalog.
 
 Policy and Device Policy pages build their platform mapping tabs from the active catalog. One server-rendered tab is shown for each platform. The selected mapping uses a query parameter and does not need JavaScript. Long platform target names and their values use separate flexible columns and cannot overlap. The view helper can restrict output to one platform when Dappy can identify a Device platform.

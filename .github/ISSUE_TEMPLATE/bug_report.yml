@@ -1,0 +1,94 @@
+name: Bug report
+description: Report a repeatable problem in Dappy.
+title: "Bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. Do not include passwords, private keys, personal data, or security vulnerability details.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Problem
+      description: Describe the problem in a few sentences.
+      placeholder: Dappy shows an error when...
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Dappy version
+      description: Give the Git tag, image tag, or Git commit.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      options:
+        - Podman Compose development environment
+        - Container image
+        - Go binary
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: platform
+    attributes:
+      label: Host platform
+      description: Give the operating system and CPU architecture.
+      placeholder: Fedora 42, AMD64
+    validations:
+      required: true
+
+  - type: input
+    id: directory_server
+    attributes:
+      label: Directory server
+      description: Give the server product and version if the server reports them.
+      placeholder: OpenLDAP 2.6.10
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Give the smallest sequence that causes the problem.
+      placeholder: |
+        1. Sign in.
+        2. Open...
+        3. Select...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+      description: Describe what Dappy must do.
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Describe what Dappy does. Add safe log text or screenshots when useful.
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched for an existing report.
+          required: true
+        - label: I removed passwords, private keys, and personal data.
+          required: true
+        - label: This report does not describe a security vulnerability.
+          required: true

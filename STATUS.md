@@ -12,6 +12,8 @@ The Structure page lists every direct child entry. It identifies People, Groups,
 
 The general entry form lists optional capabilities in a bounded table. The table shows the human name, schema name, and server description. A user can select multiple capabilities without JavaScript.
 
+Person, Group, Device, and general entry pages link to a plain-text LDIF export. The export contains one add record. It excludes sensitive and server-managed fields. It uses base64 encoding and line folding when LDIF requires them.
+
 Dappy now has a device management foundation. It resolves policies across explicit managed directory roots and previews platform translations. Each Device has a read-only Management policy page. The initial baseline policy is stored in the operational database. The platform adapters remain previews. Dappy does not enroll or control Devices yet. The core model also permits future computer adapters for Microsoft, Apple, and Linux systems. See [Device management](docs/device-management.md).
 
 Dappy now opens a private SQLite operational database. It stores managed roots and immutable policy revisions behind Device management repository interfaces. Dappy also has a certificate manager with a local issuer and local certificate repository. Its issuer boundary permits a future external certificate service. These foundations are not connected to enrollment yet.

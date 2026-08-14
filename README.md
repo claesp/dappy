@@ -24,6 +24,7 @@ The current release connects to a directory server. It reads the server schema a
 - Conditional server-software identity when the server reports it
 - Secure server-side sessions and form protection
 - Live schema discovery and a generic entry editor
+- Plain-text LDIF export for directory entities
 - Naming, content, and placement rules when the LDAP server publishes them
 - Friendly labels for well-known LDAP fields
 - Consistent display of known directory acronyms such as LDAP, DSE, RFC, IP, NIS, and PKI
@@ -98,6 +99,7 @@ make container-down
 - [Logo design](docs/logo.md)
 - [Interface language](docs/interface-language.md)
 - [Schema-aware interface](docs/schema-discovery.md)
+- [LDIF export](docs/ldif-export.md)
 - [Local TLS certificates](docs/tls.md)
 - [Server status and administrator entry](docs/server-status.md)
 - [Entry table pagination](docs/pagination.md)

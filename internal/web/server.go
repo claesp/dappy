@@ -226,6 +226,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /directory", s.directoryEntries)
 	s.mux.HandleFunc("GET /directory/new", s.directoryNew)
 	s.mux.HandleFunc("POST /directory", s.directoryCreate)
+	s.mux.HandleFunc("GET /directory/{id}/ldif", s.directoryLDIF)
 	s.mux.HandleFunc("GET /directory/{id}", s.directoryDetail)
 	s.mux.HandleFunc("GET /directory/{id}/edit", s.directoryEdit)
 	s.mux.HandleFunc("POST /directory/{id}", s.directoryUpdate)

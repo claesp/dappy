@@ -667,6 +667,30 @@ func TestGroupDetailLinksPersonMembers(t *testing.T) {
 	}
 }
 
+func TestEntityPagesLinkToLDIF(t *testing.T) {
+	s := testServer(t)
+	tests := []struct {
+		name, pageURL, ldifURL string
+	}{
+		{name: "person", pageURL: "/users/u-101", ldifURL: "/directory/u-101/ldif"},
+		{name: "Group", pageURL: "/groups/g-301", ldifURL: "/directory/g-301/ldif"},
+		{name: "Device", pageURL: "/computers/c-201", ldifURL: "/directory/c-201/ldif"},
+		{name: "general entry", pageURL: "/directory/admin", ldifURL: "/directory/admin/ldif"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := httptest.NewRecorder()
+			s.Handler().ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, test.pageURL, nil))
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d; body = %s", recorder.Code, recorder.Body.String())
+			}
+			if !strings.Contains(recorder.Body.String(), `href="`+test.ldifURL+`">View LDIF</a>`) {
+				t.Fatalf("page does not link to %q; body = %s", test.ldifURL, recorder.Body.String())
+			}
+		})
+	}
+}
+
 func TestStructureShowsEveryDirectChildType(t *testing.T) {
 	s, err := New(mixedStructureStore{MemoryStore: directory.NewMemoryStore()}, WithAuthenticationDisabled())
 	if err != nil {
